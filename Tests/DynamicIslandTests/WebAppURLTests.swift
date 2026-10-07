@@ -294,5 +294,108 @@ final class WebAppURLTests: XCTestCase {
         }
         XCTAssertNil(plugin.gatewayToken(for: plugin.descriptor))
     }
+
+    // MARK: - Navigation policy (issue #4)
+    //
+    // Pure decision function shared with `IslandWebController.decidePolicyFor`.
+    // The five branches are the whole policy — no frame-target discrimination,
+    // no main-frame vs. iframe check, no form-post detection. The spec is the
+    // single source of truth; if a sixth branch ever appears it belongs on a
+    // separate ticket.
+
+    private let origin = URL(string: "http://127.0.0.1:18789/")!
+
+    /// Branch 1: token unset → allow. Covers `nil` (no save yet) and empty
+    /// (after `setGatewayToken("")`).
+    func testDecidePolicyAllowsWhenTokenIsUnset() {
+        XCTAssertEqual(
+            WebAppURLToken.decidePolicy(
+                token: nil,
+                origin: origin,
+                navigation: URL(string: "http://127.0.0.1:18789/chat")!
+            ),
+            .allow
+        )
+        XCTAssertEqual(
+            WebAppURLToken.decidePolicy(
+                token: "",
+                origin: origin,
+                navigation: URL(string: "http://127.0.0.1:18789/chat")!
+            ),
+            .allow
+        )
+    }
+
+    /// Branch 2: token set, navigation is cross-host → allow. The token
+    /// never leaves the gateway's host. Security boundary.
+    func testDecidePolicyAllowsCrossHostNavigations() {
+        let crossHost = URL(string: "https://openclaw.ai/get-started")!
+        XCTAssertEqual(
+            WebAppURLToken.decidePolicy(
+                token: "secret-token-value",
+                origin: origin,
+                navigation: crossHost
+            ),
+            .allow
+        )
+    }
+
+    /// Branch 3: token set, same-host, no `?token=` on the URL → redirect
+    /// to the tokenized form.
+    func testDecidePolicyRedirectsSameHostWhenTokenMissing() {
+        let navigation = URL(string: "http://127.0.0.1:18789/chat?room=lobby")!
+        XCTAssertEqual(
+            WebAppURLToken.decidePolicy(
+                token: "secret-token-value",
+                origin: origin,
+                navigation: navigation
+            ),
+            .redirect(to: URL(string: "http://127.0.0.1:18789/chat?room=lobby&token=secret-token-value")!)
+        )
+    }
+
+    /// Branch 4: token set, same-host, URL already carries `?token=` → allow.
+    /// Idempotent against the gateway's own redirects.
+    func testDecidePolicyAllowsSameHostWhenTokenAlreadyPresent() {
+        let navigation = URL(string: "http://127.0.0.1:18789/chat?token=different-value")!
+        XCTAssertEqual(
+            WebAppURLToken.decidePolicy(
+                token: "secret-token-value",
+                origin: origin,
+                navigation: navigation
+            ),
+            .allow
+        )
+    }
+
+    /// Branch 5: token set, same-host, URL is the tokenized form itself →
+    /// allow. Loop-free. The URL the plugin already produced must not
+    /// redirect again.
+    func testDecidePolicyAllowsSameHostWhenUrlIsAlreadyTokenized() {
+        let tokenized = URL(string: "http://127.0.0.1:18789/chat?room=lobby&token=secret-token-value")!
+        XCTAssertEqual(
+            WebAppURLToken.decidePolicy(
+                token: "secret-token-value",
+                origin: origin,
+                navigation: tokenized
+            ),
+            .allow
+        )
+    }
+
+    /// Empty-token safety: a token of `""` is treated as unset, so the
+    /// decision is allow rather than redirect onto an empty `?token=`.
+    /// Guards against the "set then immediately cleared" race the
+    /// settings card can race into.
+    func testDecidePolicyAllowsEmptyTokenSameHost() {
+        XCTAssertEqual(
+            WebAppURLToken.decidePolicy(
+                token: "",
+                origin: origin,
+                navigation: URL(string: "http://127.0.0.1:18789/chat")!
+            ),
+            .allow
+        )
+    }
 }
 

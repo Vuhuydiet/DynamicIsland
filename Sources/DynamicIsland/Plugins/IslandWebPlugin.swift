@@ -44,6 +44,14 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
     
     public let configuration: IslandWebConfiguration
     public private(set) var webView: WKWebView!
+
+    /// Back-reference to the owning plugin, set by `WebAppPlugin.init(descriptor:defaults:)`.
+    ///
+    /// The controller needs the plugin to read the gateway token and the origin URL
+    /// inside `decidePolicyFor`. A weak reference keeps the controller from
+    /// extending the plugin's lifetime — the plugin owns the controller, not the
+    /// other way around.
+    public weak var plugin: WebAppPlugin?
     
     private var titleObservation: NSKeyValueObservation?
     private var loadingObservation: NSKeyValueObservation?
@@ -296,7 +304,29 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
     }
     
     // MARK: - WKNavigationDelegate
-    
+
+    /// Rewrites every same-host navigation onto the gateway token (issue #4).
+    ///
+    /// The rewrite rule is one pure function (`WebAppURLToken.decidePolicy`); the
+    /// controller only owns the WebKit-specific half — cancel + reload — so the
+    /// rule itself stays testable headlessly. Cross-host navigations are passed
+    /// through unmodified so the token never leaves the gateway's host.
+    public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url, let plugin = plugin else {
+            decisionHandler(.allow)
+            return
+        }
+        let token = plugin.gatewayToken(for: plugin.descriptor)
+        let decision = WebAppURLToken.decidePolicy(token: token, origin: plugin.descriptor.url, navigation: url)
+        switch decision {
+        case .allow:
+            decisionHandler(.allow)
+        case .redirect(let target):
+            decisionHandler(.cancel)
+            webView.load(URLRequest(url: target))
+        }
+    }
+
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         self.isLoading = false
     }

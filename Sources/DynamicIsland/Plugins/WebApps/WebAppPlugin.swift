@@ -55,6 +55,7 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
         self.icon = WebAppPlugin.systemSymbol(for: descriptor)
         self.defaults = defaults
         self.webController = IslandWebController(configuration: WebAppPlugin.configuration(for: descriptor))
+        self.webController.plugin = self
         self.webController.onNotificationReceived = { [weak self] title, body, iconURL in
             self?.handleNotification(title: title, body: body, iconURL: iconURL)
         }
@@ -68,6 +69,7 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
         name = updated.name
         if urlChanged {
             webController = IslandWebController(configuration: WebAppPlugin.configuration(for: updated))
+            webController.plugin = self
             webController.onNotificationReceived = { [weak self] title, body, iconURL in
                 self?.handleNotification(title: title, body: body, iconURL: iconURL)
             }
