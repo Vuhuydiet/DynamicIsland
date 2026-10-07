@@ -206,5 +206,10 @@ public enum WebAppLegacyID {
     /// Kept as the exact string the shipped `PluginIcons/com.dynamicisland.plugin.messenger.png`
     /// resolves against and that persisted `pluginSoundOverrides` are keyed by.
     public static let messenger = "com.dynamicisland.plugin.messenger"
+
+    /// The OpenClaw web app id, kept as the exact string the seeded entry uses
+    /// (`Resources/DefaultWebApps.json`). The settings card uses this to gate the
+    /// gateway-token field — only the OpenClaw plugin has the gateway-token concept.
+    public static let openclaw = "com.dynamicisland.plugin.openclaw"
 }
 

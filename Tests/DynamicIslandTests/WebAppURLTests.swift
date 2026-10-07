@@ -397,5 +397,44 @@ final class WebAppURLTests: XCTestCase {
             .allow
         )
     }
+
+    // MARK: - Gateway token field (issue #5)
+    //
+    // The settings card renders a token field only when the descriptor id equals
+    // `WebAppLegacyID.openclaw`. These tests guard the constant — accidental
+    // removal of `openclaw` (or a typo in the value) would make the field
+    // disappear from the card and the only setting the OpenClaw user can reach.
+
+    /// Mirrors `testSeededMessengerKeepsItsLegacyIdentifier` for OpenClaw.
+    func testOpenClawLegacyIdentifierMatchesTheSeededString() {
+        XCTAssertEqual(WebAppLegacyID.openclaw, "com.dynamicisland.plugin.openclaw")
+    }
+
+    /// Regression guard: both legacy ids must keep shipping together so that
+    /// removing one is not a quiet edit. A change that drops `messenger`
+    /// breaks every existing user's icon and tab; a change that drops `openclaw`
+    /// breaks the gateway-token field. Either pin needs an explicit test.
+    func testLegacyIdentifiersAreBothPresent() {
+        XCTAssertFalse(WebAppLegacyID.messenger.isEmpty)
+        XCTAssertFalse(WebAppLegacyID.openclaw.isEmpty)
+        XCTAssertNotEqual(WebAppLegacyID.messenger, WebAppLegacyID.openclaw)
+    }
+
+    /// Save writes through to the injected defaults so the live navigation
+    /// policy in issue #4 can read it back. This is the storage-layer
+    /// assertion the card's Save button depends on.
+    func testSaveButtonWritesThroughToUserDefaults() {
+        let suite = suiteName()
+        let (plugin, defaults, name) = makePlugin(in: suite)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+        plugin.setGatewayToken("pasted-from-openclaw-dashboard")
+        XCTAssertEqual(
+            defaults.string(forKey: "webAppGatewayToken.com.dynamicisland.plugin.openclaw"),
+            "pasted-from-openclaw-dashboard",
+            "Save must persist into the descriptor-id-keyed defaults slot"
+        )
+    }
 }
 

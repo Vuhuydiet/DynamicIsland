@@ -136,6 +136,10 @@ public struct WebAppSettingsCard: View {
                 }
             }
 
+            if plugin.descriptor.id == WebAppLegacyID.openclaw {
+                GatewayTokenField(plugin: plugin)
+            }
+
             HStack(spacing: 10) {
                 IslandButton("Open in Browser", icon: "arrow.up.right", variant: .secondary, size: .small) {
                     plugin.webController.openInExternalBrowser()
@@ -204,5 +208,55 @@ extension WebAppPlugin {
     /// The icon shown in the island header, preferring a cached logo.
     func iconViewForHeader() -> AnyView {
         AnyView(WebAppIconView(pluginId: id, symbol: icon, size: 18))
+    }
+}
+
+// MARK: - Gateway token field
+//
+// The OpenClaw-only row on the settings card (issue #5). The conditional in
+// `WebAppSettingsCard.body` is the gate — only `WebAppLegacyID.openclaw`
+// renders this view. The view is not extracted to a separate file on purpose:
+// the row is a single short HStack that exists because of this one card.
+private struct GatewayTokenField: View {
+    @ObservedObject var plugin: WebAppPlugin
+    @State private var draftToken: String = ""
+    @State private var isTokenRevealed: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            IslandDivider()
+
+            HStack(spacing: 8) {
+                Group {
+                    if isTokenRevealed {
+                        TextField("Gateway Token", text: $draftToken)
+                    } else {
+                        SecureField("Gateway Token", text: $draftToken)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                .help("Token from `openclaw dashboard`")
+                .onAppear { draftToken = plugin.gatewayToken(for: plugin.descriptor) ?? "" }
+                .onSubmit {
+                    plugin.setGatewayToken(draftToken)
+                }
+
+                Button {
+                    isTokenRevealed.toggle()
+                } label: {
+                    Image(systemName: isTokenRevealed ? "eye.slash" : "eye")
+                        .font(IslandFont.iconMicro)
+                        .foregroundColor(.white.opacity(0.75))
+                        .frame(width: IslandButtonSize.small.height, height: IslandButtonSize.small.height)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help(isTokenRevealed ? "Hide token" : "Reveal token")
+
+                IslandButton("Save", icon: "checkmark", variant: .secondary, size: .small) {
+                    plugin.setGatewayToken(draftToken)
+                }
+            }
+        }
     }
 }
