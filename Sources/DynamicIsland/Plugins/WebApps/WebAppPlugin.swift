@@ -25,6 +25,10 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
     /// single source of truth rather than drifting from the live fields.
     public private(set) var descriptor: WebAppDescriptor
 
+    /// Per-install preferences storage. Injected so tests can use a private
+    /// suite (mirrors `WebAppStore.init`). Production uses `.standard`.
+    private let defaults: UserDefaults
+
     public private(set) var webController: IslandWebController!
 
     public var isEnabled: Bool {
@@ -36,11 +40,20 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
         }
     }
 
-    public init(descriptor: WebAppDescriptor) {
+    public convenience init(descriptor: WebAppDescriptor) {
+        self.init(descriptor: descriptor, defaults: .standard)
+    }
+
+    /// Designated init that takes a `UserDefaults` instance.
+    ///
+    /// Tests inject a per-suite defaults so persistent state cannot leak across
+    /// runs (mirrors `WebAppStore.init`). Production uses `.standard`.
+    init(descriptor: WebAppDescriptor, defaults: UserDefaults) {
         self.descriptor = descriptor
         self.id = descriptor.id
         self.name = descriptor.name
         self.icon = WebAppPlugin.systemSymbol(for: descriptor)
+        self.defaults = defaults
         self.webController = IslandWebController(configuration: WebAppPlugin.configuration(for: descriptor))
         self.webController.onNotificationReceived = { [weak self] title, body, iconURL in
             self?.handleNotification(title: title, body: body, iconURL: iconURL)
@@ -109,6 +122,40 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
 
     public var defaultSoundProfile: IslandPluginSoundProfile {
         IslandPluginSoundProfile(isEnabled: true, volume: 0.9, alertCue: .ping, interactionCue: .pop)
+    }
+
+    // MARK: - Gateway token
+    //
+    // Per-app storage for the OpenClaw gateway token, keyed by the descriptor id so
+    // that retargeting the URL keeps the saved token. Lives on the plugin rather
+    // than the descriptor because the token is a per-install user setting, not
+    // part of the persisted descriptor list. Empty input removes the key so
+    // "unset" is a single observable state rather than a meaningless empty
+    // string sitting in defaults (see issue #2 / #3 for the slice context).
+
+    /// Returns the `UserDefaults` key the gateway token is stored under for the
+    /// given descriptor. Deterministic and pure so tests can assert it without
+    /// touching `UserDefaults`.
+    public static func tokenDefaultsKey(for descriptor: WebAppDescriptor) -> String {
+        "webAppGatewayToken.\(descriptor.id)"
+    }
+
+    /// Persists `token` against this plugin's descriptor id. Empty input removes
+    /// the key so "unset" is a single observable state.
+    public func setGatewayToken(_ token: String) {
+        let key = Self.tokenDefaultsKey(for: descriptor)
+        if token.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else {
+            defaults.set(token, forKey: key)
+        }
+    }
+
+    /// Returns the gateway token stored for the given descriptor, or `nil` when
+    /// unset. Reads through `UserDefaults` so the call site does not need the
+    /// owning plugin instance.
+    public func gatewayToken(for descriptor: WebAppDescriptor) -> String? {
+        defaults.string(forKey: Self.tokenDefaultsKey(for: descriptor))
     }
 
     // MARK: - Notifications
@@ -205,3 +252,4 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
         AnyView(WebAppSettingsCard(plugin: self))
     }
 }
+

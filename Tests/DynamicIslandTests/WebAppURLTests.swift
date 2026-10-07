@@ -161,4 +161,138 @@ final class WebAppURLTests: XCTestCase {
         )
         XCTAssertTrue(candidates.contains("messenger"))
     }
+
+    // MARK: - Seeded OpenClaw (issue #3)
+    //
+    // Mirrors the messenger-side guards so a typo or a dropped entry in the
+    // shipped config surfaces here rather than as a tab that quietly fails to
+    // appear on a new install.
+
+    /// The shipped config must decode both Messenger and OpenClaw with their
+    /// pinned ids, so the closed notch shows both tabs on a new install.
+    func testShippedConfigIncludesOpenClawWithItsPinnedIdentifier() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("Resources/DefaultWebApps.json"))
+        let apps = DefaultWebAppConfig.decode(data)
+        let openclaw = apps.first { $0.url.host?.contains("127.0.0.1") == true }
+        XCTAssertEqual(openclaw?.id, "com.dynamicisland.plugin.openclaw")
+        XCTAssertEqual(
+            openclaw?.url,
+            URL(string: "http://127.0.0.1:18789/"),
+            "the pinned id matches a stable URL so retargeting does not orphan the tab"
+        )
+    }
+
+    /// Mirrors `DefaultWebAppConfigTests.testEntryWithUnknownKeyIsDroppedNotIgnored`
+    /// for the OpenClaw entry: a typo'd field must not half-apply, and the rest of
+    /// the list must still come through.
+    func testShippedConfigDropsOpenClawOnTypoedKeyAndKeepsTheRest() {
+        let apps = DefaultWebAppConfig.decode(Data("""
+        [{"id":"com.dynamicisland.plugin.messenger","name":"Messenger","url":"https://www.messenger.com/"},
+         {"id":"com.dynamicisland.plugin.openclaw","name":"OpenClaw","url":"http://127.0.0.1:18789/","isenable":true}]
+        """.utf8))
+        XCTAssertEqual(apps.map(\.id), ["com.dynamicisland.plugin.messenger"])
+    }
+
+    // MARK: - Gateway token storage (issue #3)
+    //
+    // Per-user, per-install. Tests use a unique `UserDefaults` suite per method
+    // so persistent state cannot leak across runs (mirrors `WebAppStoreSeedingTests`).
+
+    private func makePlugin(in suite: String) -> (WebAppPlugin, UserDefaults, String) {
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let descriptor = WebAppDescriptor(
+            id: "com.dynamicisland.plugin.openclaw",
+            name: "OpenClaw",
+            url: URL(string: "http://127.0.0.1:18789/")!
+        )
+        return (WebAppPlugin(descriptor: descriptor, defaults: defaults), defaults, suite)
+    }
+
+    private func suiteName() -> String {
+        "WebAppURLTests.\(UUID().uuidString)"
+    }
+
+    /// `tokenDefaultsKey(for:)` is deterministic from the descriptor id, so the
+    /// token survives a URL retarget on the same descriptor.
+    func testTokenDefaultsKeyIsDeterministicFromDescriptorId() {
+        let descriptor = WebAppDescriptor(
+            id: "com.dynamicisland.plugin.openclaw",
+            name: "OpenClaw",
+            url: URL(string: "http://127.0.0.1:18789/")!
+        )
+        XCTAssertEqual(
+            WebAppPlugin.tokenDefaultsKey(for: descriptor),
+            "webAppGatewayToken.com.dynamicisland.plugin.openclaw"
+        )
+    }
+
+    /// Two descriptors with the same id produce the same key: identity, not URL,
+    /// is the namespace.
+    func testTokenDefaultsKeyIgnoresURLWhenIdMatches() {
+        let original = WebAppDescriptor(
+            id: "com.dynamicisland.plugin.openclaw",
+            name: "OpenClaw",
+            url: URL(string: "http://127.0.0.1:18789/")!
+        )
+        let retargeted = WebAppDescriptor(
+            id: "com.dynamicisland.plugin.openclaw",
+            name: "OpenClaw",
+            url: URL(string: "http://gateway.tailnet.ts.net/")!
+        )
+        XCTAssertEqual(
+            WebAppPlugin.tokenDefaultsKey(for: original),
+            WebAppPlugin.tokenDefaultsKey(for: retargeted)
+        )
+    }
+
+    /// A token written by `setGatewayToken(_:)` round-trips back through
+    /// `UserDefaults`.
+    func testSetGatewayTokenRoundTripsThroughUserDefaults() throws {
+        let suite = suiteName()
+        let (plugin, defaults, name) = makePlugin(in: suite)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+        plugin.setGatewayToken("secret-token-value")
+        XCTAssertEqual(
+            defaults.string(forKey: "webAppGatewayToken.com.dynamicisland.plugin.openclaw"),
+            "secret-token-value"
+        )
+        XCTAssertEqual(
+            plugin.gatewayToken(for: plugin.descriptor),
+            "secret-token-value"
+        )
+    }
+
+    /// Empty input removes the key, so "unset" is one observable state rather
+    /// than a meaningless empty string.
+    func testSetGatewayTokenEmptyRemovesTheKey() {
+        let suite = suiteName()
+        let (plugin, defaults, name) = makePlugin(in: suite)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+        let key = "webAppGatewayToken.com.dynamicisland.plugin.openclaw"
+        defaults.set("first-value", forKey: key)
+        plugin.setGatewayToken("")
+        XCTAssertNil(defaults.string(forKey: key), "empty input must remove it, not overwrite with \"\"")
+        XCTAssertNil(plugin.gatewayToken(for: plugin.descriptor))
+    }
+
+    /// `gatewayToken(for:)` returns `nil` when nothing has been stored, so the
+    /// navigation policy in issue #4 can branch on a single observable state.
+    func testGatewayTokenReturnsNilWhenUnset() {
+        let suite = suiteName()
+        let (plugin, defaults, name) = makePlugin(in: suite)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+        XCTAssertNil(plugin.gatewayToken(for: plugin.descriptor))
+    }
 }
+
