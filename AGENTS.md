@@ -91,3 +91,19 @@ The user verifies changes by using the app, not by reading prose, so design docs
 Decide the design yourself (§2.1), implement, and go straight to §6.2 — build, install, relaunch, and report what you actually observed.
 This makes §6.2 *the* review step rather than a final flourish: if the launch was skipped, there is nothing to review and the change is not finished.
 `AGENTS.md` is the deliberate exception — it *is* read — so treat an edit to it as a real change to be confirmed, and keep it free of anything that only matters to one feature.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `Vuhuydiet/DynamicIsland` via the `gh` CLI. `main` is public with no CI and no review (per §6.3), so work pushes directly to `main`; PRs are logs, not gates. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role set: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. Orthogonal to GitHub's default `bug` / `enhancement` / etc. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. `GLOSSARY.md` at the repo root, `docs/adr/` for ADRs, both created lazily by the domain-modeling skill. `docs/DESIGN.md` is the project's existing doc home; do not duplicate it. Working spec drafts go in `tmp/` (gitignored); the canonical home of a shipped spec is the project issue tracker. See `docs/agents/domain.md`.
