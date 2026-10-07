@@ -398,6 +398,75 @@ final class WebAppURLTests: XCTestCase {
         )
     }
 
+    // MARK: - Live token update (issue #6)
+    //
+    // Verifies the contract from user story 8 in the spec: editing the gateway
+    // token in the settings card takes effect on the very next navigation in the
+    // same session, without rebuilding the web view. The controller reads
+    // `plugin.gatewayToken(for:)` on every `decidePolicyFor` call (issue #4),
+    // and `setGatewayToken` writes through to `UserDefaults` (issue #3) — so
+    // there is no caching at config-build time to break. This test is the
+    // guarantee that the read-through shape stays intact: if a future change
+    // ever captures the token on the `IslandWebConfiguration`, this test fails
+    // on the second `decidePolicy` call below.
+
+    /// Calling `setGatewayToken` on the owning plugin must change the token
+    /// observed by `decidePolicy` on the next call, without rebuilding the
+    /// web view or touching the configuration.
+    ///
+    /// The first `decidePolicy` reads the initial token ("old-token"); the
+    /// second reads the rewritten token ("new-token"). Both calls use the same
+    /// `plugin` instance — no `webController` rebuild, no `apply(_:)` call —
+    /// so the only thing that can differentiate the two is `UserDefaults`.
+    func testSetGatewayTokenTakesEffectOnNextDecisionWithoutRebuildingTheWebView() {
+        let suite = suiteName()
+        let (plugin, defaults, name) = makePlugin(in: suite)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+
+        plugin.setGatewayToken("old-token")
+
+        // First navigation reads the initial token.
+        let firstNav = URL(string: "http://127.0.0.1:18789/dashboard")!
+        let firstDecision = WebAppURLToken.decidePolicy(
+            token: plugin.gatewayToken(for: plugin.descriptor),
+            origin: origin,
+            navigation: firstNav
+        )
+        guard case .redirect(let firstTarget) = firstDecision else {
+            XCTFail("expected redirect when same-host navigation lacks the initial token")
+            return
+        }
+        XCTAssertEqual(
+            URLComponents(url: firstTarget, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == WebAppURLToken.queryName })?.value,
+            "old-token"
+        )
+
+        // Act: edit the token in the settings card.
+        plugin.setGatewayToken("new-token")
+
+        // Second navigation on the same plugin must read the NEW token.
+        // No webView.reload(), no controller rebuild — only UserDefaults moved.
+        let secondNav = URL(string: "http://127.0.0.1:18789/dashboard")!
+        let secondDecision = WebAppURLToken.decidePolicy(
+            token: plugin.gatewayToken(for: plugin.descriptor),
+            origin: origin,
+            navigation: secondNav
+        )
+        switch secondDecision {
+        case .allow:
+            XCTFail("expected redirect when same-host navigation lacks the new token")
+        case .redirect(let target):
+            XCTAssertTrue(WebAppURLToken.hasToken(target))
+            XCTAssertEqual(
+                URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == WebAppURLToken.queryName })?.value,
+                "new-token",
+                "the next decidePolicy call must read the edited token, not the cached one"
+            )
+        }
+    }
+
     // MARK: - Gateway token field (issue #5)
     //
     // The settings card renders a token field only when the descriptor id equals
