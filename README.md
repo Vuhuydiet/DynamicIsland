@@ -23,12 +23,12 @@ A native macOS menu-bar app that wraps around the MacBook hardware display notch
 
 | | |
 | :--- | :--- |
-| **OS** | macOS 14.0+ (Apple Silicon or Intel) |
-| **Toolchain** | Xcode command line tools — `xcode-select --install` |
-| **Third-party dependencies** | **None.** No package manager, no CocoaPods, no Carthage. |
+| **OS** | macOS 14.0+ on Apple Silicon |
+| **Toolchain** | Xcode with the macOS SDK and SwiftUI compiler plugins |
+| **Web engines** | Internet access on first build to download the pinned Chromium and Ultralight runtimes. |
 
-Everything the app needs is a system framework; the inventory and what each one is
-used for is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+The build caches the SDKs locally and bundles their runtime files and notices.
+See the [framework and engine inventory](docs/ARCHITECTURE.md#11-framework-dependencies).
 
 ---
 
@@ -37,7 +37,7 @@ used for is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 Build, install, and relaunch in one step:
 
 ```bash
-DEVELOPER_DIR=/Library/Developer/CommandLineTools ./scripts/build_app.sh && \
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./scripts/build_app.sh && \
 pkill -f DynamicIsland || true && \
 sleep 0.4 && \
 open /Applications/DynamicIsland.app

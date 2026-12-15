@@ -47,6 +47,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
         // Setup menu bar extra
         setupStatusItem()
     }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        for plugin in WebAppRegistry.shared.plugins {
+            plugin.webController.closeSession()
+        }
+        NativeWebEngine.shutdown()
+    }
     
     // MARK: - UNUserNotificationCenterDelegate
     

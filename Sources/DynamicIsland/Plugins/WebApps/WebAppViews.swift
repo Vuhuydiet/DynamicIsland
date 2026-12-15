@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import WebKit
 
 // MARK: - Web App presentation layer
 //
@@ -14,18 +13,27 @@ import WebKit
 /// Renders one web app inside the opened island.
 public struct WebAppContentView: View {
     @ObservedObject var plugin: WebAppPlugin
-    @ObservedObject var controller: IslandWebController
 
     public init(plugin: WebAppPlugin) {
         self.plugin = plugin
-        self.controller = plugin.webController
-    }
-
-    private var host: String {
-        plugin.webController.configuration.initialURL.host ?? plugin.name
     }
 
     public var body: some View {
+        let controller = plugin.webController
+        WebAppBrowserView(plugin: plugin, controller: controller)
+            .id(ObjectIdentifier(controller))
+    }
+}
+
+private struct WebAppBrowserView: View {
+    let plugin: WebAppPlugin
+    @ObservedObject var controller: IslandWebController
+
+    private var host: String {
+        controller.configuration.initialURL.host ?? plugin.name
+    }
+
+    var body: some View {
         VStack(spacing: 6) {
             IslandHeaderView(
                 iconView: plugin.iconViewForHeader(),
@@ -59,7 +67,7 @@ public struct WebAppContentView: View {
                     IslandButton(nil, icon: "arrow.up.right.square", variant: .secondary, size: .small) {
                         controller.openInExternalBrowser()
                     }
-                    .help("Open in Safari / Default Browser")
+                    .help("Open in Default Browser")
                 }
             }
 
@@ -68,7 +76,15 @@ public struct WebAppContentView: View {
                     IslandWebViewHost(controller: controller)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                    if controller.isLoading && controller.estimatedProgress < 0.25 {
+                    if let error = controller.loadingError {
+                        IslandEmptyStateView(
+                            icon: "exclamationmark.triangle",
+                            title: "Couldn’t open \(plugin.name)",
+                            subtitle: error
+                        )
+                        .background(Color.black.opacity(0.75))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else if controller.isLoading && (controller.contentView == nil || controller.estimatedProgress < 0.25) {
                         IslandEmptyStateView(
                             icon: "globe",
                             title: "Connecting to \(host)...",
@@ -83,6 +99,7 @@ public struct WebAppContentView: View {
             .padding(.horizontal, 6)
         }
         .padding(.bottom, 6)
+        .onAppear { controller.prepareForPresentation() }
     }
 }
 
@@ -91,7 +108,6 @@ public struct WebAppContentView: View {
 /// Per-web-app settings, shown in Preferences -> Plugins.
 public struct WebAppSettingsCard: View {
     @ObservedObject var plugin: WebAppPlugin
-    @State private var showingClearAlert = false
     @State private var draftName: String = ""
 
     public init(plugin: WebAppPlugin) {
@@ -107,7 +123,7 @@ public struct WebAppSettingsCard: View {
                     Text(plugin.name)
                         .font(IslandFont.title)
                         .foregroundColor(.white)
-                    Text(plugin.webController.configuration.initialURL.host ?? "")
+                    Text(plugin.descriptor.url.host ?? "")
                         .font(IslandFont.micro)
                         .foregroundColor(.white.opacity(0.50))
                 }
@@ -136,6 +152,11 @@ public struct WebAppSettingsCard: View {
                 }
             }
 
+            WebAppEnginePicker(engine: Binding(
+                get: { plugin.descriptor.engine },
+                set: { WebAppStore.shared.setEngine($0, id: plugin.id) }
+            ))
+
             if plugin.descriptor.isOpenClaw {
                 GatewayTokenField(plugin: plugin)
             }
@@ -148,12 +169,14 @@ public struct WebAppSettingsCard: View {
                 IslandButton("Reload Page", icon: "arrow.clockwise", variant: .secondary, size: .small) {
                     plugin.webController.reload()
                 }
+                .disabled(plugin.webController.contentView == nil)
 
                 Spacer()
 
                 IslandButton("Clear Cache", icon: "trash", variant: .danger, size: .small) {
                     plugin.webController.clearCache()
                 }
+                .disabled(plugin.webController.contentView == nil)
             }
         }
         .padding(12)
@@ -163,6 +186,21 @@ public struct WebAppSettingsCard: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
         )
+    }
+}
+
+struct WebAppEnginePicker: View {
+    @Binding var engine: WebAppEngine
+
+    var body: some View {
+        Picker("Web Engine", selection: $engine) {
+            ForEach(WebAppEngine.allCases, id: \.self) { engine in
+                Text(engine.displayName).tag(engine)
+            }
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+        .help("Each engine keeps its own browser session. You may need to sign in again after switching.")
     }
 }
 

@@ -21,11 +21,24 @@ mkdir -p "$RESOURCES_DIR"
 # Collect all swift files
 SWIFT_FILES=$(find Sources/DynamicIsland -name "*.swift")
 
+DEFAULT_XCODE="/Applications/Xcode.app/Contents/Developer"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-$DEFAULT_XCODE}"
+if [ "$DEVELOPER_DIR" = /Library/Developer/CommandLineTools ] && [ -d "$DEFAULT_XCODE" ]; then
+    export DEVELOPER_DIR="$DEFAULT_XCODE"
+fi
+SDK=$(xcrun --sdk macosx --show-sdk-path)
+SDK_PLATFORM=$(xcrun --sdk macosx --show-sdk-platform-path)
+PLUGIN_ARGS=()
+if [ -d "$SDK_PLATFORM/Developer/usr/lib/swift/host/plugins" ]; then
+    PLUGIN_SERVER=$(xcrun --find swift-plugin-server)
+    PLUGIN_ARGS=(-external-plugin-path "$SDK_PLATFORM/Developer/usr/lib/swift/host/plugins#$PLUGIN_SERVER")
+fi
+
 echo "📦 Compiling Swift sources..."
-DEVELOPER_DIR=/Library/Developer/CommandLineTools xcrun swiftc \
+xcrun swiftc \
     -O \
     -target arm64-apple-macosx14.0 \
-    -sdk /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk \
+    -sdk "$SDK" "${PLUGIN_ARGS[@]}" \
     -framework AppKit \
     -framework SwiftUI \
     -framework Combine \
@@ -93,7 +106,7 @@ cat << EOF > "$CONTENTS_DIR/Info.plist"
     <key>LSUIElement</key>
     <true/>
     <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+    <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
@@ -114,6 +127,11 @@ cat << EOF > "$CONTENTS_DIR/Info.plist"
 EOF
 
 chmod +x "$MACOS_DIR/$APP_NAME"
+
+ENGINE_CACHE="$DIR/.build/web-engines"
+echo "📦 Bundling Chromium and Ultralight..."
+"$DIR/scripts/build_chromium_engine.sh" "$APP_BUNDLE" "$ENGINE_CACHE"
+"$DIR/scripts/build_ultralight_engine.sh" "$APP_BUNDLE" "$ENGINE_CACHE"
 
 # Copy to project root
 rm -rf "$DIR/$APP_NAME.app"

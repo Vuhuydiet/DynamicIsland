@@ -72,13 +72,12 @@ or the logic should be extracted until it *is* pure.
 
 ## 4. Headless Traps
 
-These resolve through a chain that reaches a `WKWebView`. In a headless `swift test`
-process they trap with **SIGTRAP** (reported by SwiftPM as `exited with unexpected
-signal code 5`) — or, worse, silently exercise nothing:
+Headless tests use descriptor data and other pure inputs.
+Browser sessions start when a site opens in the Island and require a running app.
 
 | Trap | Why |
 | :--- | :--- |
-| `IslandTab.allCases` | Not a pure enumeration. Resolves `SettingsManager.orderedTabs(from: defaultTabs)` → `PluginManager.shared.activePlugins` → one `WKWebView` per web app. Needs a window server. |
+| `IslandTab.allCases` | Reads saved tab order and the active plugin registry. |
 | `PluginManager.shared` / `PluginIconManager.shared` | Same chain: `defaultTabs` walks `activePlugins`. |
 | `AppState.shared` | Reaches `SettingsManager` and the plugin registry. |
 | `SoundManager.shared.play(_:)` | Reaches `SettingsManager` and dispatches `NSSound`. |
@@ -95,7 +94,7 @@ internally instead of accepting its inputs.
 The fix is the same code the guard needs anyway — a pure policy function:
 
 ```swift
-// Untestable: the order comes from a global that reaches a WKWebView.
+// Reads the order from the live registry and settings.
 static func reorderedTabs(dragging: IslandTab, from: [IslandTab], to: Int) -> [IslandTab] {
     let full = IslandTab.allCases        // ← trap
     ...

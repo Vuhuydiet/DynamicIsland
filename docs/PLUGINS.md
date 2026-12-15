@@ -150,67 +150,27 @@ exercise.
 
 ---
 
-## 4. Web App Injection
+## 4. Web app engines
 
-`IslandWebPlugin.swift` provides a reusable `WKWebView` host.
+Choose **Web Engine** for each site in Settings → Plugins.
+The default is **Chrome (Chromium)**, including for records saved before this setting existed.
+Changing the engine keeps the site's ID and tab settings.
+Each engine uses its own browser storage, so switching can require a new sign-in.
 
-> [!TIP]
-> To add a site for **yourself**, you do not need this file — see
-> [§10 Tutorial](#10-tutorial-adding-a-web-app). The controller below is the
-> substrate `WebAppPlugin` is built on.
+| Option | Engine | Page behavior |
+| :--- | :--- | :--- |
+| Chrome (Chromium) | Bundled CEF | Embedded Chromium with per-site profiles |
+| WebKit | macOS `WKWebView` | System WebKit, including the Island's HTML notification bridge |
+| Ultralight | Bundled Ultralight | Lightweight renderer for dashboards, with per-site profiles and limited browser API support |
 
-### `IslandWebConfiguration`
+`IslandWebController` presents a common toolbar and starts a session when the site first opens.
+Disabling or removing a site closes that session.
+Ultralight pauses its render loop while its view is hidden or detached.
+External popups open in the default browser, and zoom is saved per site host.
 
-```swift
-public struct IslandWebConfiguration {
-    public var initialURL: URL
-    public var customUserAgent: String   // desktop Safari UA by default
-    public var zoomFactor: Double        // default 0.88
-    public var customCSS: String?
-    public var customJS: String?
-    public var allowsBackForwardNavigationGestures: Bool  // default true
-}
-```
-
-### `IslandWebController`
-
-`NSObject`, `ObservableObject`, `WKNavigationDelegate`, `WKUIDelegate`, and
-`WKScriptMessageHandler`.
-
-| Member | Purpose |
-| :--- | :--- |
-| `webView` | The managed `WKWebView` |
-| `title`, `isLoading`, `currentURL`, `estimatedProgress` | Observed page state |
-| `canGoBack` / `canGoForward` | Navigation availability |
-| `onNotificationReceived` | `(title, body, icon) -> Void` — HTML5 notifications |
-| `zoomIn()` / `zoomOut()` / `setZoom(_:)` / `resetZoom()` | Interactive zoom (persisted per host) |
-
-> [!NOTE]
-> `pageTitleUnreadCount` and `onTitleNotificationTriggered` were **removed**. They
-> parsed an unread count out of the page title (`(3) Alice: hi`) and raised a native
-> macOS banner from it. The title is page-controlled content, so for a web app the
-> user typed by URL that was a fabricated unread count and a page able to raise
-> system notifications it had no business raising. Alerts now fire only on a real
-> `new Notification()` from the page.
-
-### What it handles for you
-
-- **Persistent storage** via `WKWebsiteDataStore.default()` — cookies and
-  `localStorage` survive relaunch, so sessions stay logged in.
-- **Desktop user agent** so web apps serve their desktop layout instead of
-  redirecting to mobile.
-- **External link routing** — `target="_blank"` and pop-ups open in the user's
-  default browser rather than inside the notch.
-- **Zoom controls** for chat interfaces that are cramped in a narrow viewport.
-
-### Rendering it
-
-```swift
-IslandCardView(cornerRadius: 10) {
-    IslandWebViewHost(controller: webController)
-}
-.frame(maxHeight: .infinity)
-```
+`WebAppDescriptor` persists the engine selection.
+`NativeWebEngine` loads the selected non-system engine from the app bundle.
+A missing library or failed page load produces an error in the site's tab.
 
 ---
 

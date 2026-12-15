@@ -84,7 +84,7 @@ public class WebAppStore: ObservableObject {
     /// Rejects a URL that already exists, so adding the same app twice cannot create
     /// two plugins and tabs fighting over one id.
     @discardableResult
-    public func add(url: URL, name: String? = nil) -> WebAppDescriptor? {
+    public func add(url: URL, name: String? = nil, engine: WebAppEngine = .defaultEngine) -> WebAppDescriptor? {
         let id = WebAppDescriptor.identifier(for: url)
         guard !apps.contains(where: { $0.id == id }) else { return nil }
 
@@ -92,7 +92,8 @@ public class WebAppStore: ObservableObject {
         let descriptor = WebAppDescriptor(
             id: id,
             name: trimmedName.isEmpty ? WebAppDescriptor.displayName(for: url) : trimmedName,
-            url: url
+            url: url,
+            engine: engine
         )
 
         apps.append(descriptor)
@@ -132,6 +133,12 @@ public class WebAppStore: ObservableObject {
     public func setEnabled(_ enabled: Bool, id: String) {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].isEnabled = enabled
+        persist()
+    }
+
+    public func setEngine(_ engine: WebAppEngine, id: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }), apps[index].engine != engine else { return }
+        apps[index].engine = engine
         persist()
     }
 

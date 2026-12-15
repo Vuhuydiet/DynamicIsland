@@ -1,5 +1,21 @@
 import Foundation
 
+public enum WebAppEngine: String, Codable, CaseIterable, Sendable {
+    case chrome
+    case webKit = "webkit"
+    case ultralight
+
+    public static let defaultEngine: Self = .chrome
+
+    public var displayName: String {
+        switch self {
+        case .chrome: return "Chrome (Chromium)"
+        case .webKit: return "WebKit"
+        case .ultralight: return "Ultralight"
+        }
+    }
+}
+
 // MARK: - Web App Descriptor
 //
 // The persisted unit for a user-added web app. This file is deliberately free of
@@ -17,12 +33,14 @@ public struct WebAppDescriptor: Codable, Identifiable, Equatable, Sendable {
     public var name: String
     public var url: URL
     public var isEnabled: Bool
+    public var engine: WebAppEngine
 
-    public init(id: String, name: String, url: URL, isEnabled: Bool = true) {
+    public init(id: String, name: String, url: URL, isEnabled: Bool = true, engine: WebAppEngine = .defaultEngine) {
         self.id = id
         self.name = name
         self.url = url
         self.isEnabled = isEnabled
+        self.engine = engine
     }
 
     /// A descriptor entry that cannot be trusted, reported rather than silently repaired.
@@ -32,7 +50,7 @@ public struct WebAppDescriptor: Codable, Identifiable, Equatable, Sendable {
     }
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, url, isEnabled
+        case id, name, url, isEnabled, engine
     }
 
     /// Decodes strictly: an unrecognised key throws instead of being ignored.
@@ -67,6 +85,7 @@ public struct WebAppDescriptor: Codable, Identifiable, Equatable, Sendable {
         self.name = try container.decode(String.self, forKey: .name)
         self.url = try container.decode(URL.self, forKey: .url)
         self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        self.engine = try container.decodeIfPresent(WebAppEngine.self, forKey: .engine) ?? .defaultEngine
     }
 }
 

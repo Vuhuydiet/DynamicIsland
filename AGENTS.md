@@ -54,7 +54,7 @@ Anything else: [`docs/TESTING.md`](docs/TESTING.md).
   Scripts must not depend on the caller's shell.
 - **The two toolchains stay separate:** the script builds, the package manager only tests.
   Don't unify them.
-- **Zero third-party dependencies.** One would have to reach both build paths to mean anything.
+- **SwiftPM stays dependency-free.** The bundle build stages the pinned Chromium and Ultralight web runtimes outside the Swift module.
 - **Adding or removing a framework?** Update the build script and the framework inventory together, or the two will disagree.
 
 ---

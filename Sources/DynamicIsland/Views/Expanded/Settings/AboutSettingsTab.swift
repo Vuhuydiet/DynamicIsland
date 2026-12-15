@@ -74,6 +74,18 @@ public struct AboutSettingsTab: View {
 
             Divider()
                 .frame(width: 320)
+
+            if let notices = Bundle.main.url(forResource: "NOTICES", withExtension: "md", subdirectory: "Ultralight") {
+                VStack(spacing: 4) {
+                    Text("Ultralight™ and JavaScriptCore")
+                    Button("Please see the accompanying NOTICES.md for full text.") {
+                        NSWorkspace.shared.open(notices)
+                    }
+                    .buttonStyle(.link)
+                }
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+            }
             
             HStack(spacing: 12) {
                 Button("Quit Dynamic Island") {

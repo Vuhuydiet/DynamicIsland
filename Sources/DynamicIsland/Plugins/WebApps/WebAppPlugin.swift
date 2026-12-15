@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import WebKit
 
 /// The single `IslandPlugin` implementation behind every web app.
 ///
@@ -29,12 +28,13 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
     /// suite (mirrors `WebAppStore.init`). Production uses `.standard`.
     private let defaults: UserDefaults
 
-    public private(set) var webController: IslandWebController!
+    public private(set) var webController: IslandWebController
 
     public var isEnabled: Bool {
         get { descriptor.isEnabled }
         set {
             guard descriptor.isEnabled != newValue else { return }
+            if !newValue { webController.closeSession() }
             descriptor.isEnabled = newValue
             WebAppStore.shared.setEnabled(newValue, id: id)
         }
@@ -55,26 +55,29 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
         self.icon = WebAppPlugin.systemSymbol(for: descriptor)
         self.defaults = defaults
         self.webController = IslandWebController(configuration: WebAppPlugin.configuration(for: descriptor))
-        self.webController.plugin = self
-        self.webController.onNotificationReceived = { [weak self] title, body, iconURL in
-            self?.handleNotification(title: title, body: body, iconURL: iconURL)
-        }
+        configureController()
     }
 
-    /// Re-points this plugin at an edited descriptor, rebuilding the web session
-    /// only when the URL actually changed — a rename must not drop a live session.
+    /// Changing the engine or address requires a separate browser session.
     func apply(_ updated: WebAppDescriptor) {
-        let urlChanged = updated.url != descriptor.url
+        let needsNewSession = updated.url != descriptor.url || updated.engine != descriptor.engine
         descriptor = updated
         name = updated.name
-        if urlChanged {
+        if needsNewSession || !updated.isEnabled {
+            webController.closeSession()
+        }
+        if needsNewSession {
             webController = IslandWebController(configuration: WebAppPlugin.configuration(for: updated))
-            webController.plugin = self
-            webController.onNotificationReceived = { [weak self] title, body, iconURL in
-                self?.handleNotification(title: title, body: body, iconURL: iconURL)
-            }
+            configureController()
         }
         objectWillChange.send()
+    }
+
+    private func configureController() {
+        webController.plugin = self
+        webController.onNotificationReceived = { [weak self] title, body, iconURL in
+            self?.handleNotification(title: title, body: body, iconURL: iconURL)
+        }
     }
 
     // MARK: - Derived configuration
@@ -82,6 +85,8 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
     static func configuration(for descriptor: WebAppDescriptor) -> IslandWebConfiguration {
         IslandWebConfiguration(
             initialURL: descriptor.url,
+            engine: descriptor.engine,
+            siteID: descriptor.id,
             customUserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
             zoomFactor: 0.88,
             customCSS: Self.notchCSS,
@@ -218,7 +223,10 @@ public final class WebAppPlugin: ObservableObject, IslandPlugin {
     }
 
     public func onEnable() { PluginManager.shared.notifyPluginStateChanged() }
-    public func onDisable() { PluginManager.shared.notifyPluginStateChanged() }
+    public func onDisable() {
+        webController.closeSession()
+        PluginManager.shared.notifyPluginStateChanged()
+    }
 
     // MARK: - View Providers
 

@@ -464,8 +464,7 @@ worth knowing before adding an observer.
 
 ## 11. Framework Dependencies
 
-The project has **no third-party dependencies**. Everything is a system framework,
-linked explicitly in `scripts/build_app.sh`:
+The Swift executable links these system frameworks in `scripts/build_app.sh`.
 
 | Framework | Used for |
 | :--- | :--- |
@@ -477,7 +476,12 @@ linked explicitly in `scripts/build_app.sh`:
 | `AudioToolbox` | `NSSound` playback |
 | `UserNotifications` | System notification banners |
 | `ServiceManagement` | `SMAppService` launch-at-login |
-| `WebKit` | `WKWebView` host for web plugins |
+| `WebKit` | System web engine for sites that select WebKit |
+
+The bundle also includes pinned arm64 Chromium Embedded Framework and Ultralight runtimes.
+`NativeWebEngine` loads the selected bridge the first time a site opens and keeps the engine runtimes outside the SwiftPM test build.
+The build scripts copy the vendors’ licenses and notices into the bundle.
+Redistribution of the Ultralight runtime is subject to the bundled Ultralight license.
 
 Additionally, `MediaRemote.framework` is used **privately** via runtime symbol
 resolution — see [`MEDIA.md`](MEDIA.md).

@@ -6,6 +6,8 @@ import WebKit
 
 public struct IslandWebConfiguration {
     public var initialURL: URL
+    public var engine: WebAppEngine
+    public var siteID: String
     public var customUserAgent: String
     public var zoomFactor: Double
     public var customCSS: String?
@@ -14,6 +16,8 @@ public struct IslandWebConfiguration {
     
     public init(
         initialURL: URL,
+        engine: WebAppEngine,
+        siteID: String,
         customUserAgent: String = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
         zoomFactor: Double = 0.88,
         customCSS: String? = nil,
@@ -21,6 +25,8 @@ public struct IslandWebConfiguration {
         allowsBackForwardNavigationGestures: Bool = true
     ) {
         self.initialURL = initialURL
+        self.engine = engine
+        self.siteID = siteID
         self.customUserAgent = customUserAgent
         self.zoomFactor = zoomFactor
         self.customCSS = customCSS
@@ -43,7 +49,10 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
     public var onNotificationReceived: ((_ title: String, _ body: String, _ icon: String?) -> Void)?
     
     public let configuration: IslandWebConfiguration
-    public private(set) var webView: WKWebView!
+    @Published private(set) var contentView: NSView?
+    @Published private(set) var loadingError: String?
+    private var webView: WKWebView?
+    private var nativeEngine: NativeWebEngine?
 
     /// Back-reference to the owning plugin, set by `WebAppPlugin.init(descriptor:defaults:)`.
     ///
@@ -53,13 +62,8 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
     /// other way around.
     public weak var plugin: WebAppPlugin?
     
-    private var titleObservation: NSKeyValueObservation?
-    private var loadingObservation: NSKeyValueObservation?
-    private var progressObservation: NSKeyValueObservation?
-    private var urlObservation: NSKeyValueObservation?
-    private var canGoBackObservation: NSKeyValueObservation?
-    private var canGoForwardObservation: NSKeyValueObservation?
-    
+    private var observers: [NSKeyValueObservation] = []
+
     public init(configuration: IslandWebConfiguration) {
         self.configuration = configuration
         super.init()
@@ -68,7 +72,48 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
         // `pageZoom` rather than the config default that would override it.
         self.currentZoom = UserDefaults.standard.object(forKey: zoomDefaultsKey) as? Double
             ?? configuration.zoomFactor
-        setupWebView()
+    }
+
+    func prepareForPresentation() {
+        guard contentView == nil, let plugin, plugin.isEnabled, plugin.webController === self else { return }
+        loadingError = nil
+        isLoading = true
+
+        if configuration.engine == .webKit {
+            setupWebView()
+            return
+        }
+
+        do {
+            let url = navigationReplacement(for: configuration.initialURL) ?? configuration.initialURL
+            let engine = try NativeWebEngine(engine: configuration.engine, url: url, siteID: configuration.siteID,
+                                             zoom: currentZoom, onEvent: { [weak self] event, payload in
+                self?.receive(event, payload: payload)
+            }, navigation: { [weak self] url in
+                self?.navigationReplacement(for: url)
+            })
+            nativeEngine = engine
+            contentView = engine.view
+        } catch {
+            isLoading = false
+            loadingError = error.localizedDescription
+        }
+    }
+
+    func closeSession() {
+        webView?.stopLoading()
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "islandNotification")
+        observers.removeAll()
+        webView = nil
+        nativeEngine = nil
+        contentView = nil
+        isLoading = false
+        canGoBack = false
+        canGoForward = false
+        estimatedProgress = 0
+        currentURL = nil
+        title = ""
+        loadingError = nil
     }
     
     private func setupWebView() {
@@ -150,7 +195,7 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
         """
         let bridgeScript = WKUserScript(source: notificationBridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         userContentController.addUserScript(bridgeScript)
-        userContentController.add(self, name: "islandNotification")
+        userContentController.add(WebNotificationHandler(controller: self), name: "islandNotification")
         
         config.userContentController = userContentController
         
@@ -170,8 +215,9 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
         web.setValue(false, forKey: "drawsBackground")
         
         self.webView = web
+        contentView = web
         
-        setupObservers()
+        setupObservers(for: web)
         loadInitialURL()
     }
     
@@ -181,23 +227,29 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
             cachePolicy: .useProtocolCachePolicy,
             timeoutInterval: 30.0
         )
-        webView.load(request)
+        webView?.load(request)
     }
     
     public func reload() {
-        webView.reload()
+        if let nativeEngine {
+            nativeEngine.send(.reload)
+        } else if let webView {
+            webView.reload()
+        } else {
+            prepareForPresentation()
+        }
     }
     
     public func goBack() {
-        if webView.canGoBack {
-            webView.goBack()
-        }
+        guard canGoBack else { return }
+        if let nativeEngine { nativeEngine.send(.back) }
+        else { webView?.goBack() }
     }
     
     public func goForward() {
-        if webView.canGoForward {
-            webView.goForward()
-        }
+        guard canGoForward else { return }
+        if let nativeEngine { nativeEngine.send(.forward) }
+        else { webView?.goForward() }
     }
     
     /// Restored from `UserDefaults` on launch so a chosen zoom survives relaunch.
@@ -216,13 +268,14 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
     }
 
     public func openInExternalBrowser() {
-        let target = webView.url ?? configuration.initialURL
-        NSWorkspace.shared.open(target)
+        let target = currentURL.flatMap { Self.isWebURL($0) ? $0 : nil } ?? configuration.initialURL
+        openExternally(target)
     }
     
     public func setZoom(_ zoom: Double) {
         currentZoom = max(0.50, min(1.50, zoom))
-        webView.pageZoom = CGFloat(currentZoom)
+        webView?.pageZoom = CGFloat(currentZoom)
+        nativeEngine?.send(.zoom, value: currentZoom)
         UserDefaults.standard.set(currentZoom, forKey: zoomDefaultsKey)
     }
     
@@ -238,56 +291,100 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
         setZoom(configuration.zoomFactor)
     }
     
-    public func clearCache(completion: (() -> Void)? = nil) {
+    public func clearCache() {
+        if let nativeEngine {
+            nativeEngine.send(.clearCache)
+            return
+        }
+        guard let webView else { return }
         let dataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
         let dateFrom = Date(timeIntervalSince1970: 0)
-        WKWebsiteDataStore.default().removeData(ofTypes: dataTypes, modifiedSince: dateFrom) { [weak self] in
+        webView.configuration.websiteDataStore.removeData(ofTypes: dataTypes, modifiedSince: dateFrom) { [weak self, weak webView] in
             DispatchQueue.main.async {
-                self?.loadInitialURL()
-                completion?()
+                guard let self, let webView, self.webView === webView else { return }
+                self.loadInitialURL()
             }
         }
     }
     
-    private func setupObservers() {
-        titleObservation = webView.observe(\.title, options: [.new]) { [weak self] web, _ in
+    private func setupObservers(for webView: WKWebView) {
+        let update: (WKWebView) -> Void = { [weak self] web in
             DispatchQueue.main.async {
-                let newTitle = web.title ?? ""
-                self?.title = newTitle
+                guard let self, self.webView === web else { return }
+                self.apply(State(url: web.url, title: web.title ?? "", loading: web.isLoading,
+                                 canGoBack: web.canGoBack, canGoForward: web.canGoForward,
+                                 progress: web.estimatedProgress))
             }
         }
-        
-        loadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] web, _ in
-            DispatchQueue.main.async {
-                self?.isLoading = web.isLoading
-            }
-        }
-        
-        progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] web, _ in
-            DispatchQueue.main.async {
-                self?.estimatedProgress = web.estimatedProgress
-            }
-        }
-        
-        urlObservation = webView.observe(\.url, options: [.new]) { [weak self] web, _ in
-            DispatchQueue.main.async {
-                self?.currentURL = web.url
-            }
-        }
-        
-        canGoBackObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] web, _ in
-            DispatchQueue.main.async {
-                self?.canGoBack = web.canGoBack
-            }
-        }
-        
-        canGoForwardObservation = webView.observe(\.canGoForward, options: [.new]) { [weak self] web, _ in
-            DispatchQueue.main.async {
-                self?.canGoForward = web.canGoForward
-            }
+        observers = [
+            webView.observe(\.title) { web, _ in update(web) },
+            webView.observe(\.isLoading) { web, _ in update(web) },
+            webView.observe(\.estimatedProgress) { web, _ in update(web) },
+            webView.observe(\.url) { web, _ in update(web) },
+            webView.observe(\.canGoBack) { web, _ in update(web) },
+            webView.observe(\.canGoForward) { web, _ in update(web) },
+        ]
+    }
+
+    private struct State: Decodable {
+        var url: URL?
+        var title: String?
+        var loading: Bool?
+        var canGoBack: Bool?
+        var canGoForward: Bool?
+        var progress: Double?
+    }
+
+    private struct NotificationPayload: Decodable {
+        var title: String?
+        var body: String?
+        var icon: String?
+    }
+
+    private func apply(_ state: State) {
+        if let url = state.url, currentURL != url { currentURL = url }
+        if let value = state.title, title != value { title = value }
+        if let value = state.loading, isLoading != value { isLoading = value }
+        if let value = state.canGoBack, canGoBack != value { canGoBack = value }
+        if let value = state.canGoForward, canGoForward != value { canGoForward = value }
+        if let value = state.progress, estimatedProgress != value { estimatedProgress = value }
+    }
+
+    private func receive(_ event: NativeWebEngine.Event, payload: String) {
+        switch event {
+        case .state:
+            guard let state = try? JSONDecoder().decode(State.self, from: Data(payload.utf8)) else { return }
+            if state.loading == true, loadingError != nil { loadingError = nil }
+            apply(state)
+        case .notification:
+            guard let notice = try? JSONDecoder().decode(NotificationPayload.self, from: Data(payload.utf8)) else { return }
+            onNotificationReceived?(notice.title ?? "", notice.body ?? "", notice.icon)
+        case .error:
+            isLoading = false
+            loadingError = payload
+        case .openExternal:
+            if let url = URL(string: payload) { openExternally(url) }
         }
     }
-    
+
+    private static func isWebURL(_ url: URL) -> Bool {
+        url.scheme.map { WebAppDescriptor.supportedSchemes.contains($0.lowercased()) } ?? false
+    }
+
+    private func openExternally(_ url: URL) {
+        if Self.isWebURL(url) { NSWorkspace.shared.open(url) }
+    }
+
+    private func navigationReplacement(for url: URL) -> URL? {
+        guard let plugin else { return nil }
+        let descriptor = plugin.descriptor
+        let token = plugin.gatewayToken(for: descriptor)
+        if case .redirect(let target) = WebAppURLToken.decidePolicy(token: token, origin: descriptor.url, navigation: url) {
+            return target
+        }
+        return nil
+    }
+
     // MARK: - WKScriptMessageHandler
     
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -305,36 +402,35 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
     
     // MARK: - WKNavigationDelegate
 
-    /// Rewrites every same-host navigation onto the gateway token (issue #4).
-    ///
-    /// The rewrite rule is one pure function (`WebAppURLToken.decidePolicy`); the
-    /// controller only owns the WebKit-specific half — cancel + reload — so the
-    /// rule itself stays testable headlessly. Cross-host navigations are passed
-    /// through unmodified so the token never leaves the gateway's host.
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url, let plugin = plugin else {
+        guard let url = navigationAction.request.url, let target = navigationReplacement(for: url) else {
             decisionHandler(.allow)
             return
         }
-        let token = plugin.gatewayToken(for: plugin.descriptor)
-        let decision = WebAppURLToken.decidePolicy(token: token, origin: plugin.descriptor.url, navigation: url)
-        switch decision {
-        case .allow:
-            decisionHandler(.allow)
-        case .redirect(let target):
-            decisionHandler(.cancel)
-            webView.load(URLRequest(url: target))
-        }
+        decisionHandler(.cancel)
+        webView.load(URLRequest(url: target))
+    }
+
+    public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        loadingError = nil
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        self.isLoading = false
+        guard webView === self.webView else { return }
+        isLoading = false
     }
-    
+
     public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        self.isLoading = false
+        self.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
     }
-    
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView, (error as NSError).code != NSURLErrorCancelled else { return }
+        isLoading = false
+        loadingError = error.localizedDescription
+    }
+
     // Handle external links (target="_blank" or window.open)
     public func webView(
         _ webView: WKWebView,
@@ -344,9 +440,21 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
     ) -> WKWebView? {
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
             // Open external link in system default browser
-            NSWorkspace.shared.open(url)
+            openExternally(url)
         }
         return nil
+    }
+}
+
+private final class WebNotificationHandler: NSObject, WKScriptMessageHandler {
+    weak var controller: IslandWebController?
+
+    init(controller: IslandWebController) {
+        self.controller = controller
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        controller?.userContentController(userContentController, didReceive: message)
     }
 }
 
@@ -354,16 +462,22 @@ public class IslandWebController: NSObject, ObservableObject, WKNavigationDelega
 
 public struct IslandWebViewHost: NSViewRepresentable {
     @ObservedObject public var controller: IslandWebController
-    
+
     public init(controller: IslandWebController) {
         self.controller = controller
     }
-    
-    public func makeNSView(context: Context) -> WKWebView {
-        return controller.webView
+
+    public func makeNSView(context: Context) -> NSView {
+        NSView()
     }
-    
-    public func updateNSView(_ nsView: WKWebView, context: Context) {
-        // Controller manages view directly
+
+    public func updateNSView(_ nsView: NSView, context: Context) {
+        if let view = controller.contentView, view.superview === nsView { return }
+        nsView.subviews.forEach { $0.removeFromSuperview() }
+        guard let view = controller.contentView else { return }
+        view.removeFromSuperview()
+        view.frame = nsView.bounds
+        view.autoresizingMask = [.width, .height]
+        nsView.addSubview(view)
     }
 }

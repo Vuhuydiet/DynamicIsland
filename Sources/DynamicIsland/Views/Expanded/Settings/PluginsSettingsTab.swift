@@ -24,6 +24,7 @@ public struct PluginsSettingsTab: View {
     /// rewritten under them.
     @State private var draftURL: String = ""
     @State private var draftName: String = ""
+    @State private var draftEngine: WebAppEngine = .defaultEngine
     @State private var validationMessage: String?
 
     /// Draft state for the Add OpenClaw card. Mirrors the generic add path but
@@ -89,6 +90,8 @@ public struct PluginsSettingsTab: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
                     }
+
+                    WebAppEnginePicker(engine: $draftEngine)
 
                     if let validationMessage {
                         Text(validationMessage)
@@ -210,6 +213,10 @@ public struct PluginsSettingsTab: View {
                 Text(descriptor.url.host ?? descriptor.url.absoluteString)
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
+                WebAppEnginePicker(engine: Binding(
+                    get: { store.descriptor(for: descriptor.id)?.engine ?? descriptor.engine },
+                    set: { store.setEngine($0, id: descriptor.id) }
+                ))
             }
 
             Spacer()
@@ -314,9 +321,10 @@ public struct PluginsSettingsTab: View {
             return
         }
 
-        store.add(url: url, name: draftName.isEmpty ? nil : draftName)
+        store.add(url: url, name: draftName.isEmpty ? nil : draftName, engine: draftEngine)
         draftURL = ""
         draftName = ""
+        draftEngine = .defaultEngine
         validationMessage = nil
     }
 
