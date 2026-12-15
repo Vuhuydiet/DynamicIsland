@@ -528,6 +528,7 @@ public class AppState: ObservableObject {
             withAnimation(IslandSpring.collapse) {
                 self.isHovering = false
             }
+            IslandFocusController.shared.resignFocusIfIdle()
         }
         unhoverWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)

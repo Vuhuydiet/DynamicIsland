@@ -458,6 +458,9 @@ public class WindowController: ObservableObject {
             if inX && inY {
                 DispatchQueue.main.async {
                     if !appState.isExpanded {
+                        if !appState.isHovering {
+                            IslandFocusController.shared.islandDidReceiveHover()
+                        }
                         appState.handleMouseEnter()
                     }
                 }

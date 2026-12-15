@@ -242,10 +242,15 @@ public final class IslandFocusController: NSObject {
         }
     }
 
+    /// Focuses the island when the pointer enters its compact surface.
+    /// There is no mouse click in flight, so activation can happen immediately.
+    public func islandDidReceiveHover() {
+        WindowController.shared.panel?.makeKey()
+        activateForTyping()
+    }
+
     /// A non-activating panel does not take key status on click, and key events only
     /// reach the *active* application, so typing requires an explicit activation.
-    /// This is deliberately lazy — it happens on a click, never on hover, so merely
-    /// passing the cursor over the notch never steals the user's keyboard.
     private func activateForTyping() {
         guard !NSApp.isActive else { return }
         NSApp.activate()
