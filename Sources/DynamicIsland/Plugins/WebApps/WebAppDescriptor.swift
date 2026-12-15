@@ -188,6 +188,66 @@ public extension WebAppDescriptor {
     private static let publicSuffixes: Set<String> = [
         "com", "net", "org", "io", "co", "app", "dev", "me", "ai", "sh", "tv", "gg",
     ]
+
+    // MARK: OpenClaw id family
+
+    /// Prefix every OpenClaw instance id starts with. The bare form
+    /// (`openclaw`) is the first instance; `openclaw1`, `openclaw2`, … are later
+    /// ones. The prefix is the same as `WebAppLegacyID.openclaw` and serves as
+    /// the gate the settings card uses to render the gateway-token field.
+    static let openclawFamilyPrefix = "com.dynamicisland.plugin.openclaw"
+
+    /// Returns the id the next OpenClaw instance should be created with, given
+    /// the user's current store. The first instance gets the bare id; later
+    /// ones fill the lowest free positive-integer slot in the family.
+    ///
+    /// Pure and global-free, so the same code is what the tests enumerate and
+    /// what the Add-OpenClaw flow calls (AGENTS.md §3).
+    static func nextOpenClawID(after existing: [WebAppDescriptor]) -> String {
+        let prefix = openclawFamilyPrefix
+        // The bare id (no digits) is the first slot. A family member's tail is
+        // either empty or a positive integer — anything else (e.g.
+        // `openclawfoo`) is a near-miss and must not be counted as taken.
+        var highest = -1
+        var bareTaken = false
+        for descriptor in existing {
+            guard descriptor.id.hasPrefix(prefix) else { continue }
+            let tail = descriptor.id.dropFirst(prefix.count)
+            if tail.isEmpty {
+                bareTaken = true
+            } else if let n = Int(tail), n >= 1 {
+                highest = max(highest, n)
+            }
+        }
+        if !bareTaken { return prefix }
+        // Search from 1 upward for the lowest free slot — fills gaps left by
+        // removals rather than always extending past the highest taken suffix.
+        // Cap the upper bound at `highest + 1` (or 1 when nothing is), so the
+        // range is non-empty by construction and a fresh slot is always found.
+        let upperBound = max(highest + 1, 1)
+        for candidate in 1...upperBound {
+            let candidateID = prefix + String(candidate)
+            if !existing.contains(where: { $0.id == candidateID }) {
+                return candidateID
+            }
+        }
+        // Unreachable when the search ran from 1 upward, but kept explicit so a
+        // future change cannot silently fall off the end.
+        return prefix + String(upperBound)
+    }
+}
+
+// MARK: - OpenClaw family gate
+
+extension WebAppDescriptor {
+    /// `true` when this descriptor is an OpenClaw instance, regardless of
+    /// whether it carries the bare id or an indexed suffix. Used by the
+    /// settings card to gate the gateway-token field.
+    public var isOpenClaw: Bool {
+        guard id.hasPrefix(WebAppDescriptor.openclawFamilyPrefix) else { return false }
+        let tail = id.dropFirst(WebAppDescriptor.openclawFamilyPrefix.count)
+        return tail.isEmpty || (Int(tail).map { $0 >= 1 } ?? false)
+    }
 }
 
 // MARK: - Legacy identifiers

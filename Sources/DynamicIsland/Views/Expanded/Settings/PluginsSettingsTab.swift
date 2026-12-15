@@ -26,6 +26,14 @@ public struct PluginsSettingsTab: View {
     @State private var draftName: String = ""
     @State private var validationMessage: String?
 
+    /// Draft state for the Add OpenClaw card. Mirrors the generic add path but
+    /// lives separately because the OpenClaw flow carries a token and rejects
+    /// duplicate URLs, so mixing the two would leak validation state across
+    /// both forms.
+    @State private var draftOpenClawURL: String = ""
+    @State private var draftOpenClawToken: String = ""
+    @State private var openClawValidationMessage: String?
+
     public init() {}
 
     public var body: some View {
@@ -90,7 +98,44 @@ public struct PluginsSettingsTab: View {
                 }
             }
 
-            // 3. Installed web apps
+            // Add OpenClaw instance
+            //
+            // OpenClaw instances share the `com.dynamicisland.plugin.openclaw{i}`
+            // id family (bare for the first, integer suffix for the rest) so
+            // each one keeps its own gateway-token slot in `UserDefaults`.
+            // OpenClaw is user-added — there is no shipped seed for it.
+            SettingsCard(
+                title: "Add OpenClaw Instance",
+                icon: "terminal.fill",
+                iconColor: .orange,
+                subtitle: "Bind an OpenClaw gateway URL. Each instance gets its own token."
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField("Gateway URL (e.g. http://192.168.1.50:4444/)", text: $draftOpenClawURL)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addOpenClaw)
+
+                    HStack(spacing: 8) {
+                        SecureField("Gateway Token", text: $draftOpenClawToken)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit(addOpenClaw)
+
+                        Button(action: addOpenClaw) {
+                            Label("Add", systemImage: "plus")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                    }
+
+                    if let openClawValidationMessage {
+                        Text(openClawValidationMessage)
+                            .font(.system(size: 11))
+                            .foregroundColor(.red)
+                    }
+                }
+            }
+
+            // Installed web apps
             SettingsCard(
                 title: "Installed",
                 icon: "square.grid.2x2.fill",
@@ -273,5 +318,44 @@ public struct PluginsSettingsTab: View {
         draftURL = ""
         draftName = ""
         validationMessage = nil
+    }
+
+    /// Adds an OpenClaw instance. The id is synthesised from the store's
+    /// current family so each add lands on the next slot (`openclaw`,
+    /// `openclaw1`, `openclaw2`, …). Two OpenClaws at the same URL are
+    /// rejected — the user already chose that policy in the design review —
+    /// and the token is written through to the per-id defaults key.
+    private func addOpenClaw() {
+        let parsed = WebAppDescriptor.parse(draftOpenClawURL)
+
+        guard let url = parsed.url else {
+            openClawValidationMessage = parsed.failureReason
+            return
+        }
+
+        let normalisedURL = url.absoluteString
+        if let existing = store.apps.first(where: { $0.isOpenClaw && $0.url.absoluteString == normalisedURL }) {
+            openClawValidationMessage = "An OpenClaw instance already points at \(existing.url.host ?? existing.url.absoluteString)."
+            return
+        }
+
+        let id = WebAppDescriptor.nextOpenClawID(after: store.apps)
+        let descriptor = WebAppDescriptor(id: id, name: "OpenClaw", url: url)
+        guard store.add(descriptor: descriptor) != nil else {
+            openClawValidationMessage = "That OpenClaw id is already in use."
+            return
+        }
+
+        // Write the token through the same path the settings card uses, so the
+        // token key is `webAppGatewayToken.<id>` and the live `decidePolicyFor`
+        // read on the next navigation picks it up.
+        if let plugin = WebAppRegistry.shared.plugin(for: id) {
+            let trimmedToken = draftOpenClawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            plugin.setGatewayToken(trimmedToken)
+        }
+
+        draftOpenClawURL = ""
+        draftOpenClawToken = ""
+        openClawValidationMessage = nil
     }
 }

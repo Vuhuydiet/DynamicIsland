@@ -110,6 +110,19 @@ public class WebAppStore: ObservableObject {
         return preset
     }
 
+    /// Adds a fully-built descriptor. Used by the OpenClaw add path, which
+    /// synthesises the id from `WebAppDescriptor.nextOpenClawID(after:)` so
+    /// each instance gets a distinct family slot; the generic add flow keeps
+    /// deriving ids from the URL host. Rejects on id collision so two writes
+    /// cannot race a duplicate into the store.
+    @discardableResult
+    public func add(descriptor: WebAppDescriptor) -> WebAppDescriptor? {
+        guard !apps.contains(where: { $0.id == descriptor.id }) else { return nil }
+        apps.append(descriptor)
+        persist()
+        return descriptor
+    }
+
     public func remove(id: String) {
         guard apps.contains(where: { $0.id == id }) else { return }
         apps.removeAll { $0.id == id }

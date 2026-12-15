@@ -136,7 +136,7 @@ public struct WebAppSettingsCard: View {
                 }
             }
 
-            if plugin.descriptor.id == WebAppLegacyID.openclaw {
+            if plugin.descriptor.isOpenClaw {
                 GatewayTokenField(plugin: plugin)
             }
 
@@ -214,9 +214,10 @@ extension WebAppPlugin {
 // MARK: - Gateway token field
 //
 // The OpenClaw-only row on the settings card (issue #5). The conditional in
-// `WebAppSettingsCard.body` is the gate — only `WebAppLegacyID.openclaw`
-// renders this view. The view is not extracted to a separate file on purpose:
-// the row is a single short HStack that exists because of this one card.
+// `WebAppSettingsCard.body` is the gate — only descriptors whose id is in the
+// OpenClaw family (bare `…openclaw` or any `…openclaw{i}` suffix) render this
+// view. The view is not extracted to a separate file on purpose: the row is a
+// single short HStack that exists because of this one card.
 private struct GatewayTokenField: View {
     @ObservedObject var plugin: WebAppPlugin
     @State private var draftToken: String = ""

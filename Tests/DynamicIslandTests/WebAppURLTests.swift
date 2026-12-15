@@ -168,33 +168,208 @@ final class WebAppURLTests: XCTestCase {
     // shipped config surfaces here rather than as a tab that quietly fails to
     // appear on a new install.
 
-    /// The shipped config must decode both Messenger and OpenClaw with their
-    /// pinned ids, so the closed notch shows both tabs on a new install.
-    func testShippedConfigIncludesOpenClawWithItsPinnedIdentifier() throws {
+    /// Mirrors `testShippedConfigUsesTheLegacyMessengerIdentifier`: the shipped
+    /// config must not include an OpenClaw entry. OpenClaw instances are now
+    /// added explicitly by the user; the seed was removed so that the first
+    /// install shows only Messenger and the user chooses when to add OpenClaw.
+    func testShippedConfigDoesNotSeedOpenClaw() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
         let data = try Data(contentsOf: root.appendingPathComponent("Resources/DefaultWebApps.json"))
         let apps = DefaultWebAppConfig.decode(data)
-        let openclaw = apps.first { $0.url.host?.contains("127.0.0.1") == true }
-        XCTAssertEqual(openclaw?.id, "com.dynamicisland.plugin.openclaw")
-        XCTAssertEqual(
-            openclaw?.url,
-            URL(string: "http://127.0.0.1:18789/"),
-            "the pinned id matches a stable URL so retargeting does not orphan the tab"
+        XCTAssertFalse(
+            apps.contains { $0.id == WebAppLegacyID.openclaw || $0.id.hasPrefix("com.dynamicisland.plugin.openclaw") },
+            "OpenClaw is user-added; nothing under com.dynamicisland.plugin.openclaw* should ship"
         )
+        XCTAssertTrue(apps.contains { $0.id == WebAppLegacyID.messenger }, "Messenger seed must still ship")
     }
 
     /// Mirrors `DefaultWebAppConfigTests.testEntryWithUnknownKeyIsDroppedNotIgnored`
-    /// for the OpenClaw entry: a typo'd field must not half-apply, and the rest of
-    /// the list must still come through.
-    func testShippedConfigDropsOpenClawOnTypoedKeyAndKeepsTheRest() {
+    /// on the user-add path: a typo'd field on a user-added OpenClaw must not
+    /// half-apply, and the rest of the family must still come through.
+    func testUserAddedOpenClawListDropsEntryOnTypoedKeyAndKeepsTheRest() {
+        // The user-added list, not the shipped config. Both share the strict
+        // `WebAppDescriptor` decoder, so the contract is identical.
         let apps = DefaultWebAppConfig.decode(Data("""
-        [{"id":"com.dynamicisland.plugin.messenger","name":"Messenger","url":"https://www.messenger.com/"},
-         {"id":"com.dynamicisland.plugin.openclaw","name":"OpenClaw","url":"http://127.0.0.1:18789/","isenable":true}]
+        [{"id":"com.dynamicisland.plugin.openclaw","name":"OpenClaw","url":"http://127.0.0.1:18789/"},
+         {"id":"com.dynamicisland.plugin.openclaw1","name":"OpenClaw (laptop)","url":"http://192.168.1.50:4444/","isenable":true}]
         """.utf8))
-        XCTAssertEqual(apps.map(\.id), ["com.dynamicisland.plugin.messenger"])
+        XCTAssertEqual(apps.map(\.id), ["com.dynamicisland.plugin.openclaw"])
+    }
+
+    // MARK: - OpenClaw id family (next-id helper)
+    //
+    // Multiple OpenClaw instances share the prefix `com.dynamicisland.plugin.openclaw`
+    // and are distinguished by an optional integer suffix (`openclaw`, `openclaw1`,
+    // `openclaw2`, …). `nextOpenClawID(after:)` is pure and has no globals so the
+    // whole family of inputs can be enumerated here (AGENTS.md §3).
+
+    /// An empty store produces the bare id, so the very first OpenClaw the user
+    /// adds lands on the same id the legacy constant names.
+    func testEmptyListReturnsBareId() {
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: []),
+            "com.dynamicisland.plugin.openclaw"
+        )
+    }
+
+    /// When the bare id is taken, the next slot is `openclaw1`.
+    func testBareIdAlreadyTakenReturnsOne() {
+        let apps = [
+            WebAppDescriptor(
+                id: "com.dynamicisland.plugin.openclaw",
+                name: "OpenClaw",
+                url: URL(string: "http://127.0.0.1:18789/")!
+            )
+        ]
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: apps),
+            "com.dynamicisland.plugin.openclaw1"
+        )
+    }
+
+    /// When `openclaw` and `openclaw1` are taken, the next slot is `openclaw2`.
+    func testBareAndOneTakenReturnsTwo() {
+        let apps = [
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw", name: "x", url: URL(string: "http://127.0.0.1:18789/")!),
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw1", name: "y", url: URL(string: "http://192.168.1.50:4444/")!)
+        ]
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: apps),
+            "com.dynamicisland.plugin.openclaw2"
+        )
+    }
+
+    /// When `openclaw` is taken but `openclaw1` is free, the helper must fill
+    /// the gap rather than extending past the highest taken suffix.
+    func testFillsFirstGapInsteadOfExtending() {
+        let apps = [
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw", name: "x", url: URL(string: "http://127.0.0.1:18789/")!),
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw2", name: "z", url: URL(string: "http://10.0.0.5:4444/")!)
+        ]
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: apps),
+            "com.dynamicisland.plugin.openclaw1"
+        )
+    }
+
+    /// Gap search continues across multiple free slots.
+    func testGapSearchFindsLowestFreeSuffix() {
+        let apps = [
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw", name: "x", url: URL(string: "http://127.0.0.1:18789/")!),
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw1", name: "y", url: URL(string: "http://192.168.1.50:4444/")!),
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw3", name: "w", url: URL(string: "http://10.0.0.5:4444/")!)
+        ]
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: apps),
+            "com.dynamicisland.plugin.openclaw2"
+        )
+    }
+
+    /// Non-OpenClaw ids in the list must not influence the search; the helper
+    /// only reads `com.dynamicisland.plugin.openclaw*` entries.
+    func testNonOpenClawIdsAreIgnored() {
+        let apps = [
+            WebAppDescriptor(id: "com.dynamicisland.webapp.web.slack.com", name: "Slack", url: URL(string: "https://slack.com/")!),
+            WebAppDescriptor(id: "com.dynamicisland.plugin.messenger", name: "Messenger", url: URL(string: "https://messenger.com/")!)
+        ]
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: apps),
+            "com.dynamicisland.plugin.openclaw"
+        )
+    }
+
+    /// A near-miss like `com.dynamicisland.plugin.openclawfoo` must not be
+    /// counted as a family member; only ids whose tail is empty or pure digits
+    /// belong to the family.
+    func testOpenClawFamilyIdWithMismatchedSuffixIsIgnored() {
+        let apps = [
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclawfoo", name: "x", url: URL(string: "http://127.0.0.1:18789/")!)
+        ]
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: apps),
+            "com.dynamicisland.plugin.openclaw"
+        )
+    }
+
+    /// If the list contains only `openclaw5` and `openclaw9` (no bare id), the
+    /// gap at index 0 wins — the helper always starts from the bare id.
+    func testReturnsBareIdWhenAllExistingHaveDistinctHigherSuffixes() {
+        let apps = [
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw5", name: "x", url: URL(string: "http://127.0.0.1:18789/")!),
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw9", name: "y", url: URL(string: "http://192.168.1.50:4444/")!)
+        ]
+        XCTAssertEqual(
+            WebAppDescriptor.nextOpenClawID(after: apps),
+            "com.dynamicisland.plugin.openclaw"
+        )
+    }
+
+    /// `nextOpenClawID(after:)` must be a pure function of its input — same
+    /// list in twice produces the same id out twice, with no internal state.
+    func testPureFunctionDoesNotMutateInput() {
+        let apps = [
+            WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw", name: "x", url: URL(string: "http://127.0.0.1:18789/")!)
+        ]
+        let first = WebAppDescriptor.nextOpenClawID(after: apps)
+        let second = WebAppDescriptor.nextOpenClawID(after: apps)
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(
+            apps.map(\.id),
+            ["com.dynamicisland.plugin.openclaw"],
+            "the input list must not be mutated by a search"
+        )
+    }
+
+    /// Every returned id either is the bare id or has a positive-integer
+    /// suffix. The shape must stay inside the family — no `openclaw0`,
+    /// no `openclaw-1`, no `openclaw1abc`.
+    func testResultIsAlwaysInTheOpenClawFamily() {
+        let cases: [[WebAppDescriptor]] = [
+            [],
+            [WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw", name: "x", url: URL(string: "http://127.0.0.1:18789/")!)],
+            [WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw7", name: "x", url: URL(string: "http://127.0.0.1:18789/")!)],
+            [WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw3", name: "x", url: URL(string: "http://127.0.0.1:18789/")!)],
+            [
+                WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw1", name: "x", url: URL(string: "http://127.0.0.1:18789/")!),
+                WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw2", name: "y", url: URL(string: "http://127.0.0.1:18789/")!)
+            ]
+        ]
+        for apps in cases {
+            let result = WebAppDescriptor.nextOpenClawID(after: apps)
+            XCTAssertTrue(
+                result == "com.dynamicisland.plugin.openclaw" || result.hasPrefix("com.dynamicisland.plugin.openclaw"),
+                "result \(result) escapes the OpenClaw family"
+            )
+            let tail = String(result.dropFirst("com.dynamicisland.plugin.openclaw".count))
+            XCTAssertTrue(
+                tail.isEmpty || (tail.allSatisfy(\.isNumber) && !tail.hasPrefix("0")),
+                "result \(result) has a malformed suffix: \(tail)"
+            )
+        }
+    }
+
+    // MARK: - OpenClaw id family (gate helper)
+
+    /// `isOpenClaw` covers the bare id and every `openclaw{i}` suffix, so the
+    /// settings card's token field renders for any instance, not just the first.
+    func testIsOpenClawMatchesBareAndIndexedFamily() {
+        let bare = WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw", name: "x", url: URL(string: "http://127.0.0.1:18789/")!)
+        let one = WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw1", name: "x", url: URL(string: "http://192.168.1.50:4444/")!)
+        let two = WebAppDescriptor(id: "com.dynamicisland.plugin.openclaw2", name: "x", url: URL(string: "http://10.0.0.5:4444/")!)
+        let slack = WebAppDescriptor(id: "com.dynamicisland.webapp.web.slack.com", name: "x", url: URL(string: "https://slack.com/")!)
+        XCTAssertTrue(bare.isOpenClaw)
+        XCTAssertTrue(one.isOpenClaw)
+        XCTAssertTrue(two.isOpenClaw)
+        XCTAssertFalse(slack.isOpenClaw)
+    }
+
+    /// The family gate must not be fooled by near-misses like `openclawfoo`.
+    func testIsOpenClawRejectsMismatchedSuffix() {
+        let near = WebAppDescriptor(id: "com.dynamicisland.plugin.openclawfoo", name: "x", url: URL(string: "http://127.0.0.1:18789/")!)
+        XCTAssertFalse(near.isOpenClaw, "openclawfoo is not in the OpenClaw family")
     }
 
     // MARK: - Gateway token storage (issue #3)
