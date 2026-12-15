@@ -325,13 +325,13 @@ public struct SettingsWindowView: View {
                             AboutSettingsTab()
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(22)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(NSColor.windowBackgroundColor))
         }
-        .frame(minWidth: 740, minHeight: 600)
     }
 }
 

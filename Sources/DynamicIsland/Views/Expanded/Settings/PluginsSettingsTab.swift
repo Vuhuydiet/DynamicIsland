@@ -39,34 +39,7 @@ public struct PluginsSettingsTab: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            // 1. Overview Card
-            SettingsCard(
-                title: "Web Apps",
-                icon: "globe",
-                iconColor: .cyan,
-                subtitle: "Add any web app by address and use it inside the notch, with persistent login and live notifications."
-            ) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "app.badge.checkmark.fill")
-                            .font(.system(size: 24))
-                            .foregroundColor(.cyan)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("One Integration, Every Site")
-                                .font(.system(size: 13, weight: .bold))
-                            Text("Each web app is a descriptor driving the same plugin, tab, ear accessory, and settings UI.")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .padding(8)
-                    .background(Color.cyan.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-            }
-
-            // 2. Add Web App
+            // Add Web App
             SettingsCard(
                 title: "Add Web App",
                 icon: "plus.circle.fill",
@@ -74,14 +47,13 @@ public struct PluginsSettingsTab: View {
                 subtitle: "Paste a web address. A missing https:// is added for you."
             ) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        TextField("Web address (e.g. slack.com)", text: $draftURL)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit(addWebApp)
+                    TextField("Web address (e.g. slack.com)", text: $draftURL)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addWebApp)
 
+                    HStack(spacing: 8) {
                         TextField("Name (optional)", text: $draftName)
                             .textFieldStyle(.roundedBorder)
-                            .frame(width: 150)
                             .onSubmit(addWebApp)
 
                         Button(action: addWebApp) {
@@ -161,7 +133,7 @@ public struct PluginsSettingsTab: View {
                 }
             }
 
-            // 4. Presets
+            // Presets
             SettingsCard(
                 title: "Presets",
                 icon: "sparkles",
@@ -202,68 +174,90 @@ public struct PluginsSettingsTab: View {
 
     private func webAppRow(_ descriptor: WebAppDescriptor) -> some View {
         let plugin = registry.plugin(for: descriptor.id)
-        let web = plugin?.webController
+        let address = descriptor.url.host ?? descriptor.url.absoluteString
 
-        return HStack(spacing: 12) {
-            WebAppIconView(pluginId: descriptor.id, symbol: plugin?.icon ?? "globe", size: 34)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                WebAppIconView(pluginId: descriptor.id, symbol: plugin?.icon ?? "globe", size: 34)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(descriptor.name)
-                    .font(.system(size: 13, weight: .bold))
-                Text(descriptor.url.host ?? descriptor.url.absoluteString)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(descriptor.name)
+                        .font(.system(size: 13, weight: .bold))
+                        .help(descriptor.name)
+                    Text(address)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .help(address)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 6) {
+                    Button {
+                        appState.expand(tab: .plugin(id: descriptor.id))
+                    } label: {
+                        Label("Open", systemImage: "arrow.up.forward.app")
+                    }
+
+                    Button {
+                        store.setEnabled(!descriptor.isEnabled, id: descriptor.id)
+                    } label: {
+                        Image(systemName: descriptor.isEnabled ? "checkmark.circle.fill" : "circle")
+                    }
+                    .buttonStyle(.bordered)
+                    .help(descriptor.isEnabled ? "Disable" : "Enable")
+
+                    Button(role: .destructive) {
+                        store.remove(id: descriptor.id)
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                    .help("Remove this web app")
+                }
+                .fixedSize()
+            }
+
+            HStack(spacing: 12) {
                 WebAppEnginePicker(engine: Binding(
                     get: { store.descriptor(for: descriptor.id)?.engine ?? descriptor.engine },
                     set: { store.setEngine($0, id: descriptor.id) }
                 ))
-            }
 
-            Spacer()
+                Spacer(minLength: 0)
 
-            if let web {
-                HStack(spacing: 6) {
-                    Text(String(format: "%.0f%%", web.currentZoom * 100))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.secondary)
-
-                    Button { web.zoomOut() } label: {
-                        Image(systemName: "minus").font(.system(size: 10, weight: .bold))
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let web = plugin?.webController {
+                        WebAppZoomControls(web: web)
                     }
-                    .buttonStyle(.bordered)
-                    .help("Zoom Out")
-
-                    Button { web.zoomIn() } label: {
-                        Image(systemName: "plus").font(.system(size: 10, weight: .bold))
-                    }
-                    .buttonStyle(.bordered)
-                    .help("Zoom In")
+                    islandSizeControls(for: descriptor)
                 }
+                .fixedSize()
             }
+        }
+    }
 
-            islandSizeControls(for: descriptor)
+    private struct WebAppZoomControls: View {
+        @ObservedObject var web: IslandWebController
 
-            Button {
-                appState.expand(tab: .plugin(id: descriptor.id))
-            } label: {
-                Label("Open", systemImage: "arrow.up.forward.app")
+        var body: some View {
+            HStack(spacing: 6) {
+                Text(String(format: "%.0f%%", web.currentZoom * 100))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.secondary)
+
+                Button { web.zoomOut() } label: {
+                    Image(systemName: "minus").font(.system(size: 10, weight: .bold))
+                }
+                .buttonStyle(.bordered)
+                .help("Zoom Out")
+
+                Button { web.zoomIn() } label: {
+                    Image(systemName: "plus").font(.system(size: 10, weight: .bold))
+                }
+                .buttonStyle(.bordered)
+                .help("Zoom In")
             }
-
-            Button {
-                store.setEnabled(!descriptor.isEnabled, id: descriptor.id)
-            } label: {
-                Image(systemName: descriptor.isEnabled ? "checkmark.circle.fill" : "circle")
-            }
-            .buttonStyle(.bordered)
-            .help(descriptor.isEnabled ? "Disable" : "Enable")
-
-            Button(role: .destructive) {
-                store.remove(id: descriptor.id)
-            } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.bordered)
-            .help("Remove this web app")
         }
     }
 

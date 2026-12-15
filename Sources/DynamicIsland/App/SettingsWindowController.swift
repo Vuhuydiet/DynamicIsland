@@ -56,13 +56,14 @@ public class SettingsWindowController: NSObject, NSWindowDelegate {
         )
         
         newWindow.title = "Dynamic Island Settings"
-        newWindow.minSize = NSSize(width: 720, height: 560)
+        newWindow.contentMinSize = NSSize(width: 720, height: 560)
         newWindow.center()
         newWindow.isReleasedWhenClosed = false
         newWindow.delegate = self
         
         let hostingView = NSHostingView(rootView: SettingsWindowView())
-        hostingView.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        // The window owns the minimum size. A pane's controls must fit its viewport.
+        hostingView.sizingOptions = []
         newWindow.contentView = hostingView
         
         self.window = newWindow
