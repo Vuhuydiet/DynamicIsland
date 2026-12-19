@@ -22,8 +22,14 @@ importantly, why most of the app cannot.
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-Current state: **173 tests** — 84 XCTest plus 89 swift-testing, all passing, completing in
-well under a second.
+The Swift suite includes `OrcaPromptTests` for single and multiple choices, typed answers and validation.
+To test the Orca helper with an in-memory chat, run the following command with Node.js.
+
+```bash
+node --test Tests/OrcaPrompts.test.cjs
+```
+
+These tests cover submission, stale requests and one-time permission decisions without opening Orca or connecting to a paired machine.
 
 > [!NOTE]
 > **A `#if DEBUG` assertion is not a test.** `build_app.sh` invokes `swiftc` with no

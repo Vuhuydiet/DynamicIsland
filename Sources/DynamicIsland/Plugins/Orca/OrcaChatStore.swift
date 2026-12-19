@@ -22,6 +22,7 @@ final class OrcaChatStore: ObservableObject {
     @Published private(set) var readFailed = false
     @Published private(set) var drafts: [String: String] = [:]
     @Published private(set) var deliveries: [String: ComposeState] = [:]
+    private var forms: [String: OrcaAnswerForm] = [:]
     @Published var showSidebar = true
     @Published var browsing = false
     @Published var alerts = !UserDefaults.standard.bool(forKey: "orcaAlertsMuted") {
@@ -209,6 +210,7 @@ final class OrcaChatStore: ObservableObject {
             .first { !$0.isTerminated }
         if runningPID != running?.processIdentifier {
             stopPolling()
+            forms.removeAll()
             monitors.removeAll()
             snapshots.removeAll()
             offline.removeAll()
@@ -351,6 +353,11 @@ final class OrcaChatStore: ObservableObject {
             do {
                 let latest = try await client.read(chat)
                 guard !Task.isCancelled, selection == chat.id else { return }
+                if let prompt = latest.prompt {
+                    if forms[chat.id]?.prompt != prompt { forms[chat.id] = OrcaAnswerForm(prompt) }
+                } else if !latest.needsAnswer && !chat.status.needsInput {
+                    forms[chat.id] = nil
+                }
                 if history != latest { history = latest }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -358,6 +365,24 @@ final class OrcaChatStore: ObservableObject {
                 readFailed = true
             }
             finishReloadStep(.transcript)
+        }
+    }
+
+    func form(for chat: OrcaChat) -> OrcaAnswerForm? {
+        guard selection == chat.id, let form = forms[chat.id], form.prompt == history?.prompt else { return nil }
+        return form
+    }
+
+    func answer(_ form: OrcaAnswerForm, in chat: OrcaChat) {
+        guard let client, let current = selectedChat, current.id == chat.id, !readFailed,
+              self.form(for: current) === form, form.prompt.matches(current),
+              let reply = form.beginSending() else { return }
+        Task {
+            let status = await client.answer(reply, in: current)
+            form.finish(status)
+            guard forms[current.id] === form else { return }
+            if selection == current.id { lastRead = nil }
+            if polls[current.environment.id] != nil { poll(current.environment, using: client) }
         }
     }
 

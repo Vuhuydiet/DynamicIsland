@@ -143,7 +143,12 @@ The transcript shows messages from the latest 100 entries, which can also includ
 
 Click the send arrow or press ⌘Return to reply.
 Orca can queue a follow-up while an agent is working.
-For a pending question or permission request, use **Open Orca** to respond there.
+When an agent asks a question, select an option in the side panel or the Orca tab and click **Send answer**.
+Questions can offer multiple selections or a text field.
+Changing your picks does not send them.
+For a one-time permission, review the details, choose an option and click **Confirm decision**.
+Use **Open Orca** for persistent permissions, special approval flows or requests whose full choices are unavailable.
+If delivery is unconfirmed, check the chat in Orca before answering again.
 
 Click the right sidebar icon beside the bell in the Orca tab to turn on **Side panel**.
 The icon lights up when enabled and chat fills the space between the island and the right edge of the screen on other tabs.

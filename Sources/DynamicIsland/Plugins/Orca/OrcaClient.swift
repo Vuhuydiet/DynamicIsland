@@ -71,7 +71,9 @@ struct OrcaHistory: Decodable, Equatable, Sendable {
     let orcaSessionId: String
     let limited: Bool?
     let messages: [Entry]
-    let needsAnswer: Bool
+    private let pending: Bool
+    fileprivate(set) var prompt: OrcaPrompt?
+    var needsAnswer: Bool { pending || prompt != nil }
 
     private enum Keys: CodingKey { case orcaSessionId, limited, entries }
 
@@ -80,7 +82,7 @@ struct OrcaHistory: Decodable, Equatable, Sendable {
         orcaSessionId = try keys.decode(String.self, forKey: .orcaSessionId)
         limited = try keys.decodeIfPresent(Bool.self, forKey: .limited)
         let entries = try keys.decode([Entry].self, forKey: .entries)
-        needsAnswer = entries.contains { $0.pending == true }
+        pending = entries.contains { $0.pending == true }
         // Discard potentially large tool output before publishing the transcript.
         messages = entries.filter(\.visible)
     }
@@ -159,10 +161,43 @@ struct OrcaClient: Sendable {
     }
 
     func read(_ chat: OrcaChat) async throws -> OrcaHistory {
-        let history: OrcaHistory = try await agent(
+        var history: OrcaHistory = try await agent(
             ["read", "orca_session_id:\(chat.orcaSessionId)", "--limit", "100"], in: chat.environment)
         guard history.orcaSessionId == chat.orcaSessionId else { throw Failure.invalidResponse }
+        if history.needsAnswer || chat.status.needsInput,
+           let prompt = try? await request(chat).prompt, prompt.matches(chat), prompt.supported {
+            history.prompt = prompt
+        }
         return history
+    }
+
+    enum AnswerStatus: String, Decodable, Sendable { case accepted, stale, rejected, unconfirmed }
+
+    func answer(_ reply: OrcaPrompt.Reply, in chat: OrcaChat) async -> AnswerStatus {
+        guard reply.target.environment == chat.environment.id,
+              reply.target.sessionId == chat.orcaSessionId else { return .stale }
+        return (try? await request(chat, reply: reply).status) ?? .unconfirmed
+    }
+
+    private struct PromptRequest: Encodable {
+        let environment: String
+        let sessionId: String
+        let reply: OrcaPrompt.Reply?
+    }
+
+    private struct PromptResult: Decodable, Sendable {
+        let prompt: OrcaPrompt?
+        let status: AnswerStatus?
+    }
+
+    private func request(_ chat: OrcaChat, reply: OrcaPrompt.Reply? = nil) async throws -> PromptResult {
+        guard let script = Bundle.main.url(forResource: "OrcaPrompts", withExtension: "cjs") else {
+            throw Failure.unavailable
+        }
+        let input = PromptRequest(environment: chat.environment.id, sessionId: chat.orcaSessionId, reply: reply)
+        let contents = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try await execute(contents.appendingPathComponent("MacOS/Orca"), [script.path],
+                                 input: JSONEncoder().encode(input))
     }
 
     enum Delivery { case accepted, queued }
@@ -181,18 +216,33 @@ struct OrcaClient: Sendable {
     }
 
     private func run<Value: Decodable & Sendable>(_ arguments: [String]) async throws -> Value {
+        try await execute(executable, arguments + ["--json"])
+    }
+
+    private func execute<Value: Decodable & Sendable>(_ tool: URL, _ arguments: [String],
+                                                       input: Data? = nil) async throws -> Value {
         try Task.checkCancellation()
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
-                process.executableURL = executable
-                process.arguments = arguments + ["--json"]
+                process.executableURL = tool
+                process.arguments = arguments
                 let output = Pipe()
                 process.standardOutput = output
-                process.standardInput = FileHandle.nullDevice
+                let pipe = input.map { _ in Pipe() }
+                if let pipe {
+                    process.environment = ProcessInfo.processInfo.environment.merging(["ELECTRON_RUN_AS_NODE": "1"]) { _, new in new }
+                    process.standardInput = pipe
+                } else {
+                    process.standardInput = FileHandle.nullDevice
+                }
                 process.standardError = FileHandle.nullDevice
                 do {
                     try process.run()
+                    if let input, let writer = pipe?.fileHandleForWriting {
+                        defer { try? writer.close() }
+                        try writer.write(contentsOf: input)
+                    }
                     // Drain while the child writes. Long conversations exceed the pipe buffer.
                     let data = output.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()

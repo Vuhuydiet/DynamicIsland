@@ -170,6 +170,11 @@ The store calls `agent read` for the selected chat while a view is open and chec
 It never retries an unconfirmed send automatically.
 Automatic checks skip reads when the selected chat summary is unchanged.
 A manual refresh requests the transcript when that machine returns its list and tracks completion across host discovery, machine lists and the transcript.
+For a selected chat with pending input, `Resources/OrcaPrompts.cjs` runs once under Orca’s bundled Node interpreter to fetch actionable prompts from `agentSession.history`.
+This uses internal modules from the installed Orca app and its existing machine pairings.
+Missing or incompatible modules leave the transcript readable with an **Open Orca** fallback.
+On explicit submission the helper checks the environment, session, epoch, runtime fence, item and revision against a fresh read before calling `agentSession.respondToQuestion` or `agentSession.respondToApproval`.
+The helper receives answers through standard input and never retries an uncertain submission.
 The project order uses Orca’s repository name with the workspace as a fallback.
 It retains slots for hidden and offline projects when reordering the visible list.
 
