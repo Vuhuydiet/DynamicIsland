@@ -69,7 +69,7 @@ finished jumps to the Timer tab.
 | Header left | Clickable `Dynamic Island` title → Preferences |
 | Header centre | Notch spacer cutout matching the real hardware notch |
 | Header right | System HUD (CPU → RAM → disk), then 📌 pin |
-| Tab bar | Full-width sliding pill bar, equal-width pills, reorderable by drag |
+| Tab bar | Drag to reorder equally wide tabs, each 26 points high |
 | Content | The active tool, centred, in a compact or full-height viewport |
 
 The island **widens** when an integrated app tab is active and morphs back for system
@@ -127,6 +127,39 @@ recent items. One click re-copies an entry.
 
 A persistent scratchpad with debounced auto-save to disk and one-click export to the
 clipboard.
+
+### Orca
+
+The Orca tab groups open chats by project name across this Mac and paired Orca machines.
+Drag the three lines beside a project to move it, or click the project name to collapse or expand it.
+The tab and side panel share your saved order, and new projects appear at the bottom.
+Within each project, the latest chats appear first and remote chats show their machine name.
+Use the sidebar button to hide the list or search by machine, title, project, workspace or agent.
+Search includes collapsed projects and clearing it restores their previous state.
+In a narrow window the same button switches between the list and the conversation.
+The refresh arrow beside **Chats** checks machines, reloads chat lists and fetches the selected conversation.
+The time beside the arrow shows when the last manual check finished.
+The transcript shows messages from the latest 100 entries, which can also include tool calls.
+
+Click the send arrow or press ⌘Return to reply.
+Orca can queue a follow-up while an agent is working.
+For a pending question or permission request, use **Open Orca** to respond there.
+
+Click the right sidebar icon beside the bell in the Orca tab to turn on **Side panel**.
+The icon lights up when enabled and chat fills the space between the island and the right edge of the screen on other tabs.
+Drag the bottom edge to change the panel height, or double-click it to restore the 500-point default.
+The top stays flush with the screen and the panel remembers its height across launches.
+The chat hides when the island collapses and comes back on the next expansion, including after a restart.
+Selecting Orca shows the full conversation in the island and keeps the setting on for other tabs.
+Click the same icon again or × to switch it off, or use the return arrow to switch it off and open the Orca tab.
+Your selection and drafts stay in memory while Dynamic Island is running.
+
+The bell toggles silent alerts for completed turns and requests for input.
+Alerts are on by default once Orca is running and the tab is enabled.
+The notch briefly shows **Orca** with a mint **Done** or an orange **Need input**, including over a fullscreen app.
+When the island is open, the same alert appears in the top left of its header.
+Click the alert or the macOS banner to return to that chat.
+The first refresh is silent and brief changes between refreshes can be missed.
 
 ---
 

@@ -4,6 +4,7 @@ public struct FullHubExpandedView: View {
     @ObservedObject var appState  = AppState.shared
     @ObservedObject var detector  = NotchDetector.shared
     @ObservedObject var settings  = SettingsManager.shared
+    @ObservedObject private var notifications = PluginNotificationManager.shared
     @StateObject private var dragCoordinator = TabDragCoordinator()
     @Namespace private var tabNamespace
 
@@ -29,22 +30,7 @@ public struct FullHubExpandedView: View {
             if isNotchMode {
                 HStack(spacing: 0) {
                     // Left Ear: Title
-                    Button {
-                        SoundManager.shared.play(.click)
-                        SettingsWindowController.shared.show()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "apple.logo")
-                                .font(IslandFont.iconSmall)
-                                .foregroundColor(.white.opacity(0.5))
-                            Text("Dynamic Island")
-                                .font(IslandFont.caption)
-                                .foregroundColor(.white.opacity(0.9))
-                                .lineLimit(1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .help("Open Preferences (⌘,)")
+                    headerTitle
                     .padding(.leading, 38)
                     .frame(width: earWidth, alignment: .leading)
 
@@ -66,21 +52,7 @@ public struct FullHubExpandedView: View {
             } else {
                 // Floating Mode header
                 HStack {
-                    Button {
-                        SoundManager.shared.play(.click)
-                        SettingsWindowController.shared.show()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "apple.logo")
-                                .font(IslandFont.iconSmall)
-                                .foregroundColor(.white.opacity(0.5))
-                            Text("Dynamic Island")
-                                .font(IslandFont.caption)
-                                .foregroundColor(.white.opacity(0.9))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .help("Open Preferences (⌘,)")
+                    headerTitle
                     .padding(.leading, 24)
 
                     Spacer()
@@ -160,6 +132,37 @@ public struct FullHubExpandedView: View {
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
+    @ViewBuilder private var headerTitle: some View {
+        if let alert = notifications.activeNotification, let item = alert.item {
+            Button { notifications.open(alert) } label: {
+                Label("\(alert.tab.displayName) · \(item.compactLabel)", systemImage: item.symbol)
+                    .font(IslandFont.caption)
+                    .foregroundStyle(item.tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .buttonStyle(.plain)
+            .help(alert.title)
+        } else {
+            Button {
+                SoundManager.shared.play(.click)
+                SettingsWindowController.shared.show()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "apple.logo")
+                        .font(IslandFont.iconSmall)
+                        .foregroundColor(.white.opacity(0.5))
+                    Text("Dynamic Island")
+                        .font(IslandFont.caption)
+                        .foregroundColor(.white.opacity(0.9))
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Open Preferences (⌘,)")
+        }
+    }
+
     private var pinButton: some View {
         Button {
             SoundManager.shared.play(.click)
@@ -206,6 +209,7 @@ public struct FullHubExpandedView: View {
         HStack(spacing: 5) {
             tab.iconView(size: isActive ? 12 : 11)
                 .scaleEffect(isActive ? 1.08 : 1.0)
+                .frame(width: 16, height: 16)
             if isActive {
                 Text(tab.displayName)
                     .font(IslandFont.caption)
@@ -215,7 +219,9 @@ public struct FullHubExpandedView: View {
         }
         .foregroundColor(isActive ? .white : .white.opacity(0.50))
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
+        // App icons have different intrinsic heights from SF Symbols.
+        // The capsule and its hit target share one height across all tabs.
+        .frame(height: 26)
         // Liquid-Glass matched background slider
         .background {
             ZStack {
@@ -240,21 +246,25 @@ public struct FullHubExpandedView: View {
             }
         }
         .contentShape(Rectangle())
-        .help("Click to open · Drag to reorder")
+        .help("\(tab.displayName) · Drag to reorder")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tab.displayName)
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { selectTab(tab) }
         .islandTabReorderDrag(
             tab: tab,
             orderedTabs: visibleTabs,
             slotStep: slotStep,
             coordinator: dragCoordinator
-        ) { selectedTab in
-            SoundManager.shared.play(.click)
-            withAnimation(IslandSpring.tabSlide) {
-                appState.activeTab = selectedTab
-            }
-        }
+        ) { selectedTab in selectTab(selectedTab) }
         .animation(
             dragCoordinator.draggingTab == nil ? IslandSpring.tabSlide : nil,
             value: isActive
         )
+    }
+
+    private func selectTab(_ tab: IslandTab) {
+        SoundManager.shared.play(.click)
+        withAnimation(IslandSpring.tabSlide) { appState.activeTab = tab }
     }
 }

@@ -6,6 +6,14 @@ import Combine
 
 /// Standardized notification model for all Dynamic Island plugins and injected apps.
 public struct IslandNotification: Identifiable, Equatable {
+    public struct Item: Equatable {
+        let id: String
+        let compactLabel: String
+        let symbol: String
+        let tint: Color
+    }
+
+    public let item: Item?
     public let id: UUID
     public let pluginId: String
     public let tab: IslandTab
@@ -25,8 +33,10 @@ public struct IslandNotification: Identifiable, Equatable {
         subtitle: String? = nil,
         timestamp: Date = Date(),
         iconURL: URL? = nil,
-        soundEnabled: Bool = true
+        soundEnabled: Bool = true,
+        item: Item? = nil
     ) {
+        self.item = item
         self.id = id
         self.pluginId = pluginId
         self.tab = tab
@@ -55,6 +65,19 @@ public class PluginNotificationManager: ObservableObject {
     /// The most recent visible notification, for surfaces that show one at a time.
     public var activeNotification: IslandNotification? {
         activeNotifications.last
+    }
+
+    func open(_ notification: IslandNotification) {
+        dismissActive()
+        open(tab: notification.tab, itemID: notification.item?.id)
+    }
+
+    public func open(tab: IslandTab, itemID: String?) {
+        if let itemID, let plugin = AppState.shared.plugin(for: tab) {
+            plugin.openNotification(itemID: itemID)
+        } else {
+            AppState.shared.expand(tab: tab)
+        }
     }
 
     /// Upper bound on simultaneously visible alerts. Older entries are dropped, not
@@ -96,14 +119,18 @@ public class PluginNotificationManager: ObservableObject {
         body: String,
         subtitle: String? = nil,
         iconURL: URL? = nil,
-        soundEnabled: Bool = true
+        soundEnabled: Bool = true,
+        item: IslandNotification.Item? = nil
     ) {
-        // Prevent rapid duplicate spamming (within 1.2s for identical title/body)
-        let dedupeKey = "\(pluginId):\(title):\(body)"
-        if let last = lastDispatchedTime[dedupeKey], Date().timeIntervalSince(last) < 1.2 {
-            return
+        // Item notifications are generated once per state change. Two different
+        // chats may finish together with the same notification text.
+        if item == nil {
+            let dedupeKey = "\(pluginId):\(title):\(body)"
+            if let last = lastDispatchedTime[dedupeKey], Date().timeIntervalSince(last) < 1.2 {
+                return
+            }
+            lastDispatchedTime[dedupeKey] = Date()
         }
-        lastDispatchedTime[dedupeKey] = Date()
         
         let resolvedTab = tab ?? .plugin(id: pluginId)
         let notif = IslandNotification(
@@ -114,7 +141,8 @@ public class PluginNotificationManager: ObservableObject {
             subtitle: subtitle?.trimmingCharacters(in: .whitespacesAndNewlines),
             timestamp: Date(),
             iconURL: iconURL,
-            soundEnabled: soundEnabled
+            soundEnabled: soundEnabled,
+            item: item
         )
         
         DispatchQueue.main.async { [weak self] in
@@ -185,11 +213,12 @@ public class PluginNotificationManager: ObservableObject {
             content.subtitle = sub
         }
         content.body = notif.body
-        content.sound = UNNotificationSound.default
+        content.sound = notif.soundEnabled ? UNNotificationSound.default : nil
         content.userInfo = [
             "pluginId": notif.pluginId,
             "tab": notif.tab.rawValue
         ]
+        content.userInfo["itemID"] = notif.item?.id
         
         let request = UNNotificationRequest(
             identifier: notif.id.uuidString,

@@ -235,10 +235,11 @@ public final class IslandFocusController: NSObject {
     /// `makeKey()` runs synchronously so the responder chain is already correct for
     /// the very click that triggered it, while activation is deferred by one runloop
     /// turn so that activating the app cannot swallow the click still in flight.
-    public func islandDidReceiveClick() {
-        WindowController.shared.panel?.makeKey()
-        DispatchQueue.main.async { [weak self] in
-            self?.activateForTyping()
+    public func islandDidReceiveClick(in panel: NSPanel? = WindowController.shared.panel) {
+        panel?.makeKey()
+        DispatchQueue.main.async { [weak self, weak panel] in
+            guard let panel, panel.isVisible else { return }
+            self?.activateForTyping(in: panel)
         }
     }
 
@@ -246,16 +247,16 @@ public final class IslandFocusController: NSObject {
     /// There is no mouse click in flight, so activation can happen immediately.
     public func islandDidReceiveHover() {
         WindowController.shared.panel?.makeKey()
-        activateForTyping()
+        activateForTyping(in: WindowController.shared.panel)
     }
 
     /// A non-activating panel does not take key status on click, and key events only
     /// reach the *active* application, so typing requires an explicit activation.
-    private func activateForTyping() {
+    private func activateForTyping(in panel: NSPanel?) {
         guard !NSApp.isActive else { return }
         NSApp.activate()
         // Re-assert key status: activation can hand key back to another window.
-        WindowController.shared.panel?.makeKey()
+        panel?.makeKey()
     }
 
     /// Hands focus back once the island has closed, so the app the user was working
@@ -263,6 +264,7 @@ public final class IslandFocusController: NSObject {
     public func resignFocusIfIdle() {
         guard !AppState.shared.isPinned, !AppState.shared.isExpanded else { return }
         WindowController.shared.panel?.resignKey()
+        guard NSApp.keyWindow == nil else { return }
         // Never yank focus away while the Settings window is on screen.
         guard SettingsWindowController.shared.window?.isVisible != true else { return }
         guard NSApp.isActive else { return }

@@ -74,8 +74,7 @@ public struct CompactIslandView: View {
         .onTapGesture {
             SoundManager.shared.play(.click)
             if let notif = notifManager.activeNotification {
-                notifManager.dismissActive()
-                appState.expand(tab: notif.tab)
+                notifManager.open(notif)
                 return
             }
             if settings.isTabVisible(.timer) && timerManager.isTimerFinished {

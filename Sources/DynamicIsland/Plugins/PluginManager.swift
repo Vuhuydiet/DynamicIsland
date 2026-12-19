@@ -16,6 +16,9 @@ public class PluginManager: ObservableObject {
     public func setup() {
         guard !isSetup else { return }
         isSetup = true
+        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: OrcaClient.bundleID) != nil {
+            register(plugin: OrcaPlugin())
+        }
         // Web apps are data, not a hardcoded registration. `sync` builds one
         // `WebAppPlugin` per stored descriptor, so the seeded entry and anything the
         // user adds later are registered by the same call.

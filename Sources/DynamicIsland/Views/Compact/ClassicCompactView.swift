@@ -14,11 +14,6 @@ public struct ClassicCompactLeftEarView: View {
     @ObservedObject var settings = SettingsManager.shared
     public var bellWobble: Bool
 
-    /// Drives the marquee. Refreshed on a 30Hz timer so every item's position is
-    /// recomputed from elapsed time rather than accumulated — a dropped frame or a
-    /// backgrounded app cannot make the strip drift or wedge.
-    @State private var now: TimeInterval = Date().timeIntervalSince1970
-
     /// Alert items currently worth drawing, oldest first.
     ///
     /// Taken from the notification list rather than from each plugin's
@@ -133,7 +128,19 @@ public struct ClassicCompactLeftEarView: View {
 
     public var body: some View {
         HStack(spacing: 4) {
-            if let resident {
+            if let alert = notifManager.activeNotification, let item = alert.item {
+                VStack(spacing: 0) {
+                    Text(alert.tab.displayName)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                    Text(item.compactLabel)
+                        .font(IslandFont.caption)
+                        .foregroundStyle(item.tint)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityElement(children: .combine)
+            } else if let resident {
                 resident
                     .fixedSize()
                     .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.85)), removal: .opacity))
@@ -144,16 +151,13 @@ public struct ClassicCompactLeftEarView: View {
                     .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.85)), removal: .opacity))
             }
 
-            if !transients.isEmpty {
-                AlertMarqueeView(
-                    notifications: transients,
-                    now: now,
-                    bellWobble: bellWobble
-                )
+            if !transients.isEmpty && notifManager.activeNotification?.item == nil {
+                // Only the scrolling strip needs frames. Static alerts and
+                // the idle notch have no clock of their own.
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    AlertMarqueeView(notifications: transients, now: context.date.timeIntervalSince1970)
+                }
             }
-        }
-        .onReceive(Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()) { date in
-            now = date.timeIntervalSince1970
         }
         .animation(IslandSpring.bouncy, value: timerManager.isTimerFinished)
         .animation(IslandSpring.bouncy, value: timerManager.isTimerRunning)
@@ -173,7 +177,6 @@ public struct ClassicCompactLeftEarView: View {
 struct AlertMarqueeView: View {
     let notifications: [IslandNotification]
     let now: TimeInterval
-    let bellWobble: Bool
 
     private var positions: [CGFloat] {
         CompactEarMarquee.positions(
@@ -256,7 +259,7 @@ public struct ClassicCompactRightEarView: View {
         if let notif = notifManager.activeNotification {
             // Notification alerts show the sender's icon only. The message body is
             // intentionally dropped here: text is not permitted in the right ear.
-            let symbol = PluginManager.shared.plugin(for: notif.pluginId)?.icon ?? "bell.fill"
+            let symbol = notif.item?.symbol ?? PluginManager.shared.plugin(for: notif.pluginId)?.icon ?? "bell.fill"
             resolved = .notificationIcon(systemName: symbol)
 
         } else if settings.isTabVisible(.timer) && timerManager.isTimerFinished {
@@ -364,7 +367,13 @@ public struct ClassicCompactRightEarView: View {
                     .font(IslandFont.iconSmall)
                     .foregroundColor(.blue.opacity(0.85))
 
-            case .pluginIcon(let systemName), .notificationIcon(let systemName):
+            case .notificationIcon(let systemName):
+                let item = notifManager.activeNotification?.item
+                Image(systemName: systemName)
+                    .font(item == nil ? IslandFont.iconSmall : .system(size: 15, weight: .semibold))
+                    .foregroundColor(item?.tint ?? .white.opacity(0.85))
+
+            case .pluginIcon(let systemName):
                 Image(systemName: systemName)
                     .font(IslandFont.iconSmall)
                     .foregroundColor(.white.opacity(0.85))

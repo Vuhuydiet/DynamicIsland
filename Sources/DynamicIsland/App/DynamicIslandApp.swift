@@ -79,9 +79,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUse
             // exactly as it does for a persisted tab order. Migrating before
             // constructing the case would be a second copy of the same map, and
             // the one that a future legacy id silently skips.
-            if let pluginId = userInfo["pluginId"] as? String,
+            if let pluginId = (userInfo["tab"] ?? userInfo["pluginId"]) as? String,
                let tab = IslandTab(rawValue: pluginId) {
-                AppState.shared.expand(tab: tab)
+                PluginNotificationManager.shared.open(tab: tab, itemID: userInfo["itemID"] as? String)
             } else {
                 AppState.shared.expand(tab: .timer)
             }

@@ -61,7 +61,7 @@ public class DynamicIslandHostingView: NSHostingView<IslandContainerView> {
         let isNotchMode = detector.isNotchMode
 
         // When hidden in fullscreen, allow hit-test only if hovering, expanded, or dragging
-        if appState.isFullScreen && !appState.isHovering && !appState.isExpanded && !appState.isDraggingOver {
+        if !appState.isIslandVisible {
             let pasteboard = NSPasteboard(name: .drag)
             let isDragging = (pasteboard.pasteboardItems?.count ?? 0) > 0
             if !isDragging {
@@ -105,6 +105,10 @@ public class DynamicIslandHostingView: NSHostingView<IslandContainerView> {
     }
 }
 
+@MainActor protocol IslandAttachment: NSPanel {
+    var isResizingHeight: Bool { get }
+}
+
 public class WindowController: ObservableObject {
     public static let shared = WindowController()
 
@@ -133,6 +137,7 @@ public class WindowController: ObservableObject {
     }
     
     public var panel: DynamicIslandPanel?
+    weak var attachedPanel: (any IslandAttachment)?
     private var globalEventMonitor: Any?
     private var localEventMonitor: Any?
     private var localMouseMonitor: Any?
@@ -360,7 +365,9 @@ public class WindowController: ObservableObject {
         // Local monitor for Esc key, Command + Comma, etc.
         localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Esc key collapses island
-            if event.keyCode == 53 && AppState.shared.isExpanded {
+            if event.keyCode == 53, let window = event.window,
+               window === WindowController.shared.panel || window === WindowController.shared.attachedPanel,
+               AppState.shared.isExpanded {
                 AppState.shared.collapse(force: true)
                 return nil
             }
@@ -389,7 +396,7 @@ public class WindowController: ObservableObject {
         
         // Local monitor to track mouse moves and drags inside our own app windows (Settings, Panel, etc.)
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] event in
-            self?.checkMousePosition()
+            MainActor.assumeIsolated { self?.checkMousePosition() }
             return event
         }
         
@@ -399,11 +406,11 @@ public class WindowController: ObservableObject {
         // incorrectly trigger a collapse. Instead we use an open-top boundary: only
         // collapse when the mouse is BELOW the island or outside its horizontal range.
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
-            self?.checkMousePosition()
+            MainActor.assumeIsolated { self?.checkMousePosition() }
         }
     }
     
-    private func checkMousePosition() {
+    @MainActor private func checkMousePosition() {
         let appState = AppState.shared
         guard let screen = self.panel?.screen ?? NSScreen.main else { return }
 
@@ -419,6 +426,9 @@ public class WindowController: ObservableObject {
 
         if appState.isExpanded {
             guard !appState.isPinned else { return }
+            // The side panel and the island form one hover target.
+            if let attachedPanel, attachedPanel.isVisible,
+               attachedPanel.isResizingHeight || attachedPanel.frame.contains(mouse) { return }
 
             let islandW: CGFloat = appState.expandedWidth
             let expandedH = appState.totalExpandedHeight(isNotchMode: isNotchMode, notchHeight: detector.currentNotch.notchHeight)

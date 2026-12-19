@@ -5,6 +5,7 @@ public struct IslandContainerView: View {
     @ObservedObject var detector = NotchDetector.shared
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject var dropManager = DropShelfManager.shared
+    @ObservedObject private var notifications = PluginNotificationManager.shared
     
     @State private var isTopHoveringDrag = false
     @State private var isTrayDropTargeted = false
@@ -123,7 +124,7 @@ public struct IslandContainerView: View {
     }
     
     private var isNotchVisible: Bool {
-        !appState.isFullScreen || appState.isHovering || appState.isExpanded || appState.isDraggingOver
+        appState.isIslandVisible
     }
     
     public var body: some View {

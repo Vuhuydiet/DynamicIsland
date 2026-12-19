@@ -40,17 +40,19 @@ flowchart TD
 
     subgraph Plugins["🧩 Registered Plugins"]
         WebApp["WebAppPlugin<br/>any web app, from a descriptor"]
+        Orca["OrcaPlugin<br/>local and paired chats"]
         Custom["Your plugin"]
     end
 
     WebApp -->|"implements"| PluginMgr
+    Orca -->|"implements"| PluginMgr
     Custom -->|"implements"| PluginMgr
     PluginMgr -->|"registers tabs"| AppState
     AppState -->|"renders active"| TabHost
     Custom -->|"makeContentView"| TabHost
 
     Plugins -->|"alerts"| NotifMgr
-    NotifMgr -->|"balloons compact pill"| Core
+    NotifMgr -->|"shows compact alert"| Core
     NotifMgr -->|"system banner"| macOS["UNUserNotificationCenter"]
 
     Plugins -->|"logos"| IconMgr
@@ -95,6 +97,7 @@ public protocol IslandPlugin: AnyObject, Identifiable {
     func onDisable()
     func onTabSelected()
     func onTabDeselected()
+    func openNotification(itemID: String)
 
     @ViewBuilder func makeContentView() -> AnyView
 
@@ -149,6 +152,26 @@ exercise.
 > compilation. See [`../AGENTS.md`](../AGENTS.md) §1.
 
 ---
+
+### Native Orca chat
+
+The [Orca tab](FEATURES.md#orca) and its side panel share one SwiftUI chat store.
+The store passes arguments directly to the installed Orca CLI through `Process`.
+While connected it checks `host list --include-wsl --json` every five minutes and on manual refresh.
+Local and paired environments, including ready WSL hosts, each have their own `agent list` refresh and activity monitor.
+SSH workspaces appear through the Orca runtime that lists them.
+Each agent command uses `--environment` with the listing runtime’s ID and requests JSON.
+Each runtime refreshes every six seconds while an agent works, every 15 seconds with an idle chat view open and once a minute when offline or idle in the background.
+Low Power Mode doubles those intervals, and display sleep pauses checks until wake.
+Leaving Orca for another app prompts an immediate check when the island chat is closed and no agent was known to be working.
+Hiding the tab or muting alerts stops background polling when both views are closed.
+Only open structured chats have send targets.
+The store calls `agent read` for the selected chat while a view is open and checks the session ID on each `agent send` receipt.
+It never retries an unconfirmed send automatically.
+Automatic checks skip reads when the selected chat summary is unchanged.
+A manual refresh requests the transcript when that machine returns its list and tracks completion across host discovery, machine lists and the transcript.
+The project order uses Orca’s repository name with the workspace as a fallback.
+It retains slots for hidden and offline projects when reordering the visible list.
 
 ## 4. Web app engines
 
@@ -353,7 +376,13 @@ PluginNotificationManager.shared.post(
 
 ### The in-notch alert pill
 
-While the island is closed, an alert shows the app icon and sender on the **left**
+An alert can carry an item ID, a short label and a symbol.
+The compact island and the macOS banner both route the ID to the plugin's `openNotification(itemID:)` handler.
+Orca identifies remote chats by both environment ID and session ID and keeps message text out of alerts.
+The activity monitor compares consecutive summaries so two chats can finish together without losing one to title-based deduplication.
+
+The marquee requests animation frames only while scrolling alerts are visible.
+While the island is closed, a web alert shows the app icon and sender on the **left**
 ear and the sender's **icon only** on the **right** ear — never the message body,
 per the right-ear contract. It auto-dismisses after **4.5 seconds**, and tapping it
 opens the island directly into that plugin's tab.

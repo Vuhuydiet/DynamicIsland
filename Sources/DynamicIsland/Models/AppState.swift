@@ -104,6 +104,8 @@ public class AppState: ObservableObject {
     
     @Published public var isExpanded: Bool = false
     @Published public var isPinned: Bool = false
+    /// Reserve room for an attached panel without changing a saved tab size.
+    @Published var attachedPanelWidthLimit: CGFloat?
     
     /// Active tab. All lifecycle dispatch and plugin audio is driven from `didSet`
     /// rather than from each assignment site, so a new shell, timer path, or deep
@@ -118,6 +120,11 @@ public class AppState: ObservableObject {
     @Published public var isHovering: Bool = false
     @Published public var isDraggingOver: Bool = false
     @Published public var isFullScreen: Bool = false
+
+    public var isIslandVisible: Bool {
+        !isFullScreen || isHovering || isExpanded || isDraggingOver
+            || PluginNotificationManager.shared.activeNotification?.item != nil
+    }
 
     private func notifyTabLifecycleChange(from oldTab: IslandTab, to newTab: IslandTab) {
         plugin(for: oldTab)?.onTabDeselected()
@@ -250,7 +257,8 @@ public class AppState: ObservableObject {
         // Single opened shell: the base width is constant. Integrated app plugins
         // resolve to their declared width, or to the size the user dragged them to.
         if let plugin = plugin(for: activeTab) {
-            return resolvedSize(for: plugin).width
+            let width = resolvedSize(for: plugin).width
+            return min(width, attachedPanelWidthLimit ?? width)
         }
         return AppState.expandedWidth
     }
@@ -275,7 +283,7 @@ public class AppState: ObservableObject {
         guard let plugin = plugin(for: activeTab) else {
             return IslandSize(width: AppState.expandedWidth, contentHeight: 170.0)
         }
-        return resolvedSize(for: plugin)
+        return IslandSize(width: expandedWidth, contentHeight: resolvedSize(for: plugin).contentHeight)
     }
 
     /// Applies a resize drag to the active plugin tab.
@@ -482,6 +490,10 @@ public class AppState: ObservableObject {
             }
         }
         
+        // Keep targeted alerts clickable even in full screen, where hover normally
+        // replaces the compact view before a click can reach it.
+        if PluginNotificationManager.shared.activeNotification?.item != nil { return }
+
         // In fullscreen mode, hovering the notch directly displays the whole opened island
         if isFullScreen {
             let timeSinceCollapse = Date().timeIntervalSince(lastCollapseTime)

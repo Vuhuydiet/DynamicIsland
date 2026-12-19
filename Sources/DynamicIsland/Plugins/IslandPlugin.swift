@@ -78,6 +78,9 @@ public protocol IslandPlugin: AnyObject, Identifiable {
     
     /// Invoked when the user switches away or the island collapses.
     func onTabDeselected()
+
+    /// Opens the item that raised a notification, including after a relaunch.
+    func openNotification(itemID: String)
     
     // MARK: - View Providers
     
@@ -127,6 +130,7 @@ public extension IslandPlugin {
     func onDisable() {}
     func onTabSelected() {}
     func onTabDeselected() {}
+    func openNotification(itemID: String) { AppState.shared.expand(tab: .plugin(id: id)) }
     func compactItems() -> [CompactEarItem] { [] }
     func compactStatusToken() -> RightEarToken? { nil }
     func makeSettingsView() -> AnyView? { nil }

@@ -23,8 +23,14 @@ How the island window is built, shaped, animated, and hit-tested.
 
 ## 1. Window & Panel
 
-The island lives in a single `DynamicIslandPanel` (`NSPanel` subclass) owned by
-`WindowController`.
+`WindowController` owns the main `DynamicIslandPanel`, an `NSPanel` subclass.
+The optional [Orca side panel](FEATURES.md#orca) is a child window and shares the main island's hover area.
+It fills the remaining width to the screen’s right edge and sits flush with the top.
+The four-point gap starts at the island’s straight right edge, excluding the notch flare.
+Both windows use the same themed background, and the docked chat uses the island’s existing material.
+While attached, the side panel reserves space by limiting the displayed width of plugin tabs without rewriting their saved sizes.
+When the screen cannot fit both windows, the Orca tab still works.
+Collapsing the island or opening the Orca tab releases the child window and its view.
 
 | Property | Value |
 | :--- | :--- |
@@ -407,7 +413,7 @@ the island closes is lost, and `⌘C` / `⌘V` never reach the text fields insid
 
 | Call | Effect |
 | :--- | :--- |
-| `islandDidReceiveClick()` | `makeKey()` on the panel — called from `DynamicIslandHostingView.mouseDown` and `acceptsFirstMouse` |
+| `islandDidReceiveClick(in:)` | Makes the clicked panel key, defaulting to the main island |
 | `resignFocusIfIdle()` | Hands the keyboard back to the app the user was working in — called on collapse |
 | `installMainMenu()` | Installs the app + Edit menus, which is what makes `⌘C`/`⌘V`/`⌘Z` work at all |
 
