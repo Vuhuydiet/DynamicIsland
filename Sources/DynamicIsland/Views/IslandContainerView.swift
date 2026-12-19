@@ -131,92 +131,11 @@ public struct IslandContainerView: View {
         VStack(spacing: 12) {
             // Main Island Body: ZStack strictly aligned to top
             ZStack(alignment: .top) {
-                // ── Continuous Background — theme-aware, cross-faded ─────────
-
-                // Helpers: opacity values driven by theme + expansion state
-                let isDark  = settings.islandTheme == .dark
-                let isLight = settings.islandTheme == .light
-
-                // 1. Base layer
-                //    • LiquidGlass / Dark: near-black fill (compact = opaque, expanded = semi-trans)
-                //    • Light: white/near-white fill
-                containerShape
-                    .fill(isLight
-                        ? Color.white.opacity(appState.isExpanded ? 0.80 : 0.95)
-                        : Color.black.opacity(
-                            isDark
-                                ? (appState.isExpanded ? 0.82 : 1.0)   // dark: keep solid
-                                : (appState.isExpanded ? 0.62 : 1.0)   // liquidGlass default
-                          )
-                    )
-
-                // 2. Frosted material (NSVisualEffectView) — only for LiquidGlass + Light
-                if !isDark {
-                    LiquidGlassBackground(cornerRadius: cornerRadius, topCornerRadius: topCornerRadius)
-                        .opacity(appState.isExpanded ? (isLight ? 0.75 : 0.92) : 0.0)
-                }
-
-                // 3. Expanded secondary tint for depth
-                containerShape
-                    .fill(isLight
-                        ? Color.white.opacity(appState.isExpanded ? 0.18 : 0.0)  // keep bright
-                        : Color.black.opacity(
-                            isDark
-                                ? (appState.isExpanded ? 0.22 : 0.0)
-                                : (appState.isExpanded ? 0.35 : 0.0)
-                          )
-                    )
-
-                // 4. Gradient sheen
-                containerShape
-                    .fill(
-                        LinearGradient(
-                            gradient: Gradient(colors: [
-                                (isLight
-                                    ? Color.white.opacity(appState.isExpanded ? 0.55 : 0.0)
-                                    : Color.white.opacity(appState.isExpanded ? 0.06 : 0.0)
-                                ),
-                                Color.clear
-                            ]),
-                            startPoint: .top,
-                            endPoint: .center
-                        )
-                    )
-
-                // 5. Specular rim (only along sides and bottom — top edge omitted to merge seamlessly with notch/bezel)
-                rimShape
-                    .stroke(
-                        LinearGradient(
-                            gradient: Gradient(stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: (isLight
-                                    ? Color.black.opacity(appState.isExpanded ? 0.08 : 0.0)
-                                    : Color.white.opacity(appState.isExpanded ? (appState.isHovering ? 0.28 : 0.16) : 0.0)
-                                ), location: 0.15),
-                                .init(color: (isLight
-                                    ? Color.black.opacity(appState.isExpanded ? 0.04 : 0.0)
-                                    : Color.white.opacity(appState.isExpanded ? 0.08 : 0.0)
-                                ), location: 0.40),
-                                .init(color: (isLight
-                                    ? Color.black.opacity(appState.isExpanded ? 0.08 : 0.0)
-                                    : Color.white.opacity(appState.isExpanded ? 0.14 : 0.0)
-                                ), location: 1.0)
-                            ]),
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-
-                // 6. Compact sleek border (top edge omitted in notch mode)
-                rimShape
-                    .stroke(
-                        appState.isHovering
-                            ? (isLight ? Color.black.opacity(0.18) : Color.white.opacity(0.24))
-                            : (isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.12)),
-                        lineWidth: 1
-                    )
-                    .opacity(appState.isExpanded ? 0.0 : 1.0)
+                IslandSurface(
+                    shape: containerShape, rim: rimShape, theme: settings.islandTheme,
+                    isExpanded: appState.isExpanded, isHovering: appState.isHovering,
+                    material: LiquidGlassBackground(cornerRadius: cornerRadius, topCornerRadius: topCornerRadius)
+                )
 
                 // 7. Drop shadow
                 containerShape
