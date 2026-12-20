@@ -174,7 +174,7 @@ When the selected transcript contains an image placeholder or a pending question
 This uses internal modules from the installed Orca app and its existing machine pairings.
 Missing or incompatible modules leave the transcript readable with an **Open Orca** fallback.
 The island matches image references to messages by role and text, working back from the newest message.
-`Resources/OrcaRuntime.cjs` requests stored attachments and workspace previews from the chat’s own machine as the user scrolls.
+`Resources/OrcaImages.cjs` requests stored attachments and workspace previews from the chat’s own machine as the user scrolls.
 Each open thread loads one image at a time and uses an in-memory cache of compressed images with a 24 MiB cost limit.
 ImageIO decodes a thumbnail first and a larger version only when the viewer opens.
 Web images require a click and use a temporary session without cookies or stored credentials.

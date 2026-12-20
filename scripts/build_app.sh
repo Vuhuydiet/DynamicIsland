@@ -72,7 +72,7 @@ else
     exit 1
 fi
 
-cp "$DIR/Resources/OrcaRuntime.cjs" "$RESOURCES_DIR/"
+cp "$DIR/Resources/OrcaRuntime.cjs" "$DIR/Resources/OrcaImages.cjs" "$RESOURCES_DIR/"
 
 echo "📝 Creating Info.plist..."
 # The bundle version is a single source in VERSION at the repo root, so
