@@ -170,9 +170,14 @@ The store calls `agent read` for the selected chat while a view is open and chec
 It never retries an unconfirmed send automatically.
 Automatic checks skip reads when the selected chat summary is unchanged.
 A manual refresh requests the transcript when that machine returns its list and tracks completion across host discovery, machine lists and the transcript.
-For a selected chat with pending input, `Resources/OrcaPrompts.cjs` runs once under Orca’s bundled Node interpreter to fetch actionable prompts from `agentSession.history`.
+When the selected transcript contains an image placeholder or a pending question, `Resources/OrcaRuntime.cjs` runs under Orca’s bundled Node interpreter to read the corresponding blocks from `agentSession.history`.
 This uses internal modules from the installed Orca app and its existing machine pairings.
 Missing or incompatible modules leave the transcript readable with an **Open Orca** fallback.
+The island matches image references to messages by role and text, working back from the newest message.
+`Resources/OrcaRuntime.cjs` requests stored attachments and workspace previews from the chat’s own machine as the user scrolls.
+Each open thread loads one image at a time and uses an in-memory cache of compressed images with a 24 MiB cost limit.
+ImageIO decodes a thumbnail first and a larger version only when the viewer opens.
+Web images require a click and use a temporary session without cookies or stored credentials.
 On explicit submission the helper checks the environment, session, epoch, runtime fence, item and revision against a fresh read before calling `agentSession.respondToQuestion` or `agentSession.respondToApproval`.
 The helper receives answers through standard input and never retries an uncertain submission.
 The project order uses Orca’s repository name with the workspace as a fallback.

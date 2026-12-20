@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { handle } = require('../Resources/OrcaPrompts.cjs')
+const { handle } = require('../Resources/OrcaRuntime.cjs')
 
 // The test client has no Orca installation, pairing, network or UI dependencies.
 function fixture() {

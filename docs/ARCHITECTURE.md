@@ -475,6 +475,7 @@ The Swift executable links these system frameworks in `scripts/build_app.sh`.
 | Framework | Used for |
 | :--- | :--- |
 | `AppKit` | `NSPanel`, `NSWindow`, `NSVisualEffectView`, menu bar extra |
+| `ImageIO` | Downsample Orca chat images before display |
 | `SwiftUI` | All views |
 | `Combine` | `ObservableObject` pipelines |
 | `IOKit` | Battery telemetry, power source state |

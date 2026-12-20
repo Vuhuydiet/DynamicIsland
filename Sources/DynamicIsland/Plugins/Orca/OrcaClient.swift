@@ -43,6 +43,7 @@ struct OrcaChat: Identifiable, Equatable, Sendable {
     var updatedAt: Double? { row.updatedAt }
     var lastAssistantMessage: String? { row.lastAssistantMessage }
     var workspace: String? { row.workspace }
+    var worktreeId: String? { row.worktreeId }
     var name: String {
         guard let title = row.title, !title.isEmpty else { return project }
         return title
@@ -58,6 +59,11 @@ struct OrcaHistory: Decodable, Equatable, Sendable {
         let text: String?
         let pending: Bool?
         let shortened: Bool?
+        var images: [OrcaImageRow.Reference]?
+
+        var hasImageMarker: Bool {
+            kind == "message" && text?.split(whereSeparator: \.isNewline).contains("[image]") == true
+        }
 
         var visible: Bool {
             guard kind != "tool", let text, !text.isEmpty else { return false }
@@ -70,7 +76,7 @@ struct OrcaHistory: Decodable, Equatable, Sendable {
 
     let orcaSessionId: String
     let limited: Bool?
-    let messages: [Entry]
+    private(set) var messages: [Entry]
     private let pending: Bool
     fileprivate(set) var prompt: OrcaPrompt?
     var needsAnswer: Bool { pending || prompt != nil }
@@ -86,6 +92,18 @@ struct OrcaHistory: Decodable, Equatable, Sendable {
         // Discard potentially large tool output before publishing the transcript.
         messages = entries.filter(\.visible)
     }
+
+    mutating func attachImages(_ rows: [OrcaImageRow]) {
+        // The two history windows can start at different points. Match from the
+        // newest end and consume each row once, including repeated image-only turns.
+        var remaining = rows[...]
+        for index in messages.indices.reversed() where messages[index].hasImageMarker {
+            let entry = messages[index]
+            guard let match = remaining.lastIndex(where: { $0.role == entry.role && $0.text == entry.text }) else { continue }
+            messages[index].images = remaining[match].images
+            remaining = remaining[..<match]
+        }
+    }
 }
 
 private struct OrcaAgentList: Decodable, Sendable {
@@ -95,6 +113,7 @@ private struct OrcaAgentList: Decodable, Sendable {
         let hostId: String?
         let agent: String?
         let workspace: String?
+        let worktreeId: String?
         let repo: String?
         let title: String?
         let state: OrcaState?
@@ -164,9 +183,13 @@ struct OrcaClient: Sendable {
         var history: OrcaHistory = try await agent(
             ["read", "orca_session_id:\(chat.orcaSessionId)", "--limit", "100"], in: chat.environment)
         guard history.orcaSessionId == chat.orcaSessionId else { throw Failure.invalidResponse }
-        if history.needsAnswer || chat.status.needsInput,
-           let prompt = try? await request(chat).prompt, prompt.matches(chat), prompt.supported {
-            history.prompt = prompt
+        let hasImages = history.messages.contains(where: \.hasImageMarker)
+        if history.needsAnswer || chat.status.needsInput || hasImages,
+           let details = try? await request(chat, includeImages: hasImages) {
+            if let prompt = details.prompt, prompt.matches(chat), prompt.supported {
+                history.prompt = prompt
+            }
+            if let rows = details.imageRows { history.attachImages(rows) }
         }
         return history
     }
@@ -179,22 +202,41 @@ struct OrcaClient: Sendable {
         return (try? await request(chat, reply: reply).status) ?? .unconfirmed
     }
 
-    private struct PromptRequest: Encodable {
+    func image(at path: String, in chat: OrcaChat) async throws -> Data {
+        let image = ImageRequest(path: path, worktreeId: chat.worktreeId)
+        guard let data = try await request(chat, image: image).imageData,
+              !data.isEmpty, data.count <= image.maxBytes else { throw Failure.invalidResponse }
+        return data
+    }
+
+    private struct ImageRequest: Encodable {
+        let path: String
+        let worktreeId: String?
+        let maxBytes = OrcaChatImage.maxBytes
+    }
+
+    private struct RuntimeRequest: Encodable {
         let environment: String
         let sessionId: String
         let reply: OrcaPrompt.Reply?
+        let includeImages: Bool
+        let image: ImageRequest?
     }
 
-    private struct PromptResult: Decodable, Sendable {
+    private struct RuntimeResult: Decodable, Sendable {
         let prompt: OrcaPrompt?
         let status: AnswerStatus?
+        let imageRows: [OrcaImageRow]?
+        let imageData: Data?
     }
 
-    private func request(_ chat: OrcaChat, reply: OrcaPrompt.Reply? = nil) async throws -> PromptResult {
-        guard let script = Bundle.main.url(forResource: "OrcaPrompts", withExtension: "cjs") else {
+    private func request(_ chat: OrcaChat, reply: OrcaPrompt.Reply? = nil,
+                         includeImages: Bool = false, image: ImageRequest? = nil) async throws -> RuntimeResult {
+        guard let script = Bundle.main.url(forResource: "OrcaRuntime", withExtension: "cjs") else {
             throw Failure.unavailable
         }
-        let input = PromptRequest(environment: chat.environment.id, sessionId: chat.orcaSessionId, reply: reply)
+        let input = RuntimeRequest(environment: chat.environment.id, sessionId: chat.orcaSessionId,
+                                   reply: reply, includeImages: includeImages, image: image)
         let contents = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         return try await execute(contents.appendingPathComponent("MacOS/Orca"), [script.path],
                                  input: JSONEncoder().encode(input))

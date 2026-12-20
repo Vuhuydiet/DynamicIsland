@@ -368,6 +368,12 @@ final class OrcaChatStore: ObservableObject {
         }
     }
 
+    func image(at path: String, chatID: String) async throws -> Data {
+        guard let client, !surfaces.isEmpty, !screensAsleep,
+              let chat = selectedChat, chat.id == chatID else { throw CancellationError() }
+        return try await client.image(at: path, in: chat)
+    }
+
     func form(for chat: OrcaChat) -> OrcaAnswerForm? {
         guard selection == chat.id, let form = forms[chat.id], form.prompt == history?.prompt else { return nil }
         return form

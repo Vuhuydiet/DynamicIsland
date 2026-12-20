@@ -5,6 +5,16 @@ struct OrcaThread: View {
     let side: Bool
     @Environment(\.colorScheme) private var scheme
     @ObservedObject private var store = OrcaChatStore.shared
+    @StateObject private var gallery: OrcaImageGallery
+
+    init(chat: OrcaChat, side: Bool) {
+        self.chat = chat
+        self.side = side
+        let id = chat.id
+        _gallery = StateObject(wrappedValue: OrcaImageGallery { path in
+            try await OrcaChatStore.shared.image(at: path, chatID: id)
+        })
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,6 +60,12 @@ struct OrcaThread: View {
         }
         .font(.system(size: 12))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .disabled(gallery.preview != nil)
+        .accessibilityHidden(gallery.preview != nil)
+        .overlay {
+            if let preview = gallery.preview { OrcaImagePreview(preview: preview) }
+        }
+        .environmentObject(gallery)
     }
 
     private func transcript(_ history: OrcaHistory) -> some View {
@@ -57,7 +73,7 @@ struct OrcaThread: View {
             entry.pending != true || history.prompt?.questions.contains(where: { $0.question == entry.text }) != true
         }
         return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 if history.limited == true {
                     Text("Showing recent messages. Open Orca for the full history.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -157,25 +173,24 @@ private struct OrcaMessage: View, Equatable {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(entry.pending == true ? Color.orange : OrcaPalette.accent)
             }
-            let source = entry.text ?? ""
-            if fromUser {
-                Text(verbatim: source)
-            } else {
-                let parts = source.components(separatedBy: "```")
-                ForEach(parts.indices, id: \.self) { index in
-                    let part = parts[index].trimmingCharacters(in: .newlines)
-                    if !part.isEmpty {
-                        if index % 2 == 1 {
-                            Text(verbatim: part)
-                                .font(.system(size: 12, design: .monospaced))
-                                .padding(9)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 8))
-                        } else {
-                            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-                            Text((try? AttributedString(markdown: part, options: options)) ?? AttributedString(part))
-                        }
-                    }
+            let parts = OrcaMessagePart.parts(for: entry)
+            ForEach(parts.indices, id: \.self) { index in
+                switch parts[index] {
+                case .prose(let text):
+                    Text(text)
+                case .code(let code):
+                    Text(verbatim: code)
+                        .font(.system(size: 12, design: .monospaced))
+                        .padding(9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 8))
+                case .image(let image):
+                    OrcaImageView(image: image).id(image.source)
+                case .unavailable:
+                    HStack {
+                        Label("Image unavailable", systemImage: "photo")
+                        OpenOrcaButton().controlSize(.small)
+                    }.foregroundStyle(.secondary)
                 }
             }
             if entry.shortened == true {

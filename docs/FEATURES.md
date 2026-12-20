@@ -141,6 +141,12 @@ The refresh arrow beside **Chats** checks machines, reloads chat lists and fetch
 The time beside the arrow shows when the last manual check finished.
 The transcript shows messages from the latest 100 entries, which can also include tool calls.
 
+The transcript shows thumbnails for attached images and Markdown images in the tab and side panel.
+Click a thumbnail to enlarge it, use **+** or **−** to zoom and drag the enlarged image to pan.
+Double-click the image to switch between fit and 2× zoom.
+For a web image, choose **Load image** to contact the displayed site.
+If an image is unavailable or exceeds 16 MiB, use **Open Orca** to check the original.
+
 Click the send arrow or press ⌘Return to reply.
 Orca can queue a follow-up while an agent is working.
 When an agent asks a question, select an option in the side panel or the Orca tab and click **Send answer**.

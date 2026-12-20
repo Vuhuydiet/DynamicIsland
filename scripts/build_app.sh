@@ -40,6 +40,7 @@ xcrun swiftc \
     -target arm64-apple-macosx14.0 \
     -sdk "$SDK" "${PLUGIN_ARGS[@]}" \
     -framework AppKit \
+    -framework ImageIO \
     -framework SwiftUI \
     -framework Combine \
     -framework IOKit \
@@ -71,7 +72,7 @@ else
     exit 1
 fi
 
-cp "$DIR/Resources/OrcaPrompts.cjs" "$RESOURCES_DIR/OrcaPrompts.cjs"
+cp "$DIR/Resources/OrcaRuntime.cjs" "$RESOURCES_DIR/"
 
 echo "📝 Creating Info.plist..."
 # The bundle version is a single source in VERSION at the repo root, so
