@@ -122,7 +122,7 @@ public class AppState: ObservableObject {
     @Published public var isFullScreen: Bool = false
 
     public var isIslandVisible: Bool {
-        !isFullScreen || isHovering || isExpanded || isDraggingOver
+        (!isFullScreen && !SettingsManager.shared.hideClosedIsland) || isHovering || isExpanded || isDraggingOver
             || PluginNotificationManager.shared.activeNotification?.item != nil
     }
 
@@ -459,28 +459,6 @@ public class AppState: ObservableObject {
     public func handleMouseEnter() {
         guard !isExpanded else { return }
 
-        // Strict boundary check: cursor must physically be inside the notch / compact pill
-        if let screen = NSScreen.main {
-            let mouse = NSEvent.mouseLocation
-            let detector = NotchDetector.shared
-            let isNotchMode = detector.isNotchMode
-            let notchH = detector.currentNotch.notchHeight > 0 ? detector.currentNotch.notchHeight : 32.0
-            let compactW = compactIslandWidth
-            let compactH = isNotchMode ? notchH : 34.0
-            let topInset: CGFloat = isNotchMode ? 0.0 : 8.0
-
-            let marginX: CGFloat = isFullScreen ? 24.0 : 0.0
-            let marginY: CGFloat = isFullScreen ? 12.0 : 0.0
-
-            let inX = mouse.x >= (screen.frame.midX - compactW / 2.0 - marginX)
-                   && mouse.x <= (screen.frame.midX + compactW / 2.0 + marginX)
-            let inY = mouse.y >= (screen.frame.maxY - topInset - compactH - marginY)
-
-            guard inX && inY else {
-                return
-            }
-        }
-        
         unhoverWorkItem?.cancel()
         unhoverWorkItem = nil
         

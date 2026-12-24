@@ -302,3 +302,6 @@ menu bar.
 | **Park files** | Drag any file over the notch |
 | **Reorder tabs** | Drag a tab pill in the opened island |
 | **Play / pause media** | Media tab controls, or the system media keys |
+
+The closed island can be hidden in settings and appears again when hovering over the physical notch, when expanded, during a drag, or for a targeted notification.
+On screens without a physical notch, hovering over the compact island area reveals it.

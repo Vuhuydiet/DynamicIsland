@@ -493,6 +493,11 @@ public struct GeneralSettingsTab: View {
                                 .foregroundColor(.secondary)
                         }
 
+                        Toggle("Hide when closed", isOn: $settings.hideClosedIsland)
+                        Text("Hover over the notch to reveal the island.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+
                         ForEach(ClosedNotchStyle.allCases) { style in
                             ClosedOptionPreviewCard(style: style, isSelected: settings.closedNotchStyle == style) {
                                 withAnimation(IslandSpring.bouncy) {

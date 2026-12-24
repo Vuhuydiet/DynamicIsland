@@ -460,10 +460,25 @@ public class WindowController: ObservableObject {
             let marginX: CGFloat = appState.isFullScreen ? 24.0 : 0.0
             let marginY: CGFloat = appState.isFullScreen ? 12.0 : 0.0
 
-            let inX = mouse.x >= (screen.frame.midX - compactW / 2.0 - marginX)
-                   && mouse.x <= (screen.frame.midX + compactW / 2.0 + marginX)
-            let compactBottom = screen.frame.maxY - topInset - compactH - marginY
-            let inY = mouse.y >= compactBottom
+            let hidden = SettingsManager.shared.hideClosedIsland && !appState.isIslandVisible
+            let physicalNotch: CGRect?
+            if hidden, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea,
+               left.width > 0, right.width > 0, screen.safeAreaInsets.top > 0 {
+                physicalNotch = CGRect(x: left.maxX, y: screen.frame.maxY - screen.safeAreaInsets.top,
+                                       width: right.minX - left.maxX, height: screen.safeAreaInsets.top)
+            } else {
+                physicalNotch = nil
+            }
+            let inX: Bool
+            let inY: Bool
+            if let notch = physicalNotch {
+                inX = mouse.x >= notch.minX && mouse.x <= notch.maxX
+                inY = mouse.y >= notch.minY
+            } else {
+                inX = mouse.x >= (screen.frame.midX - compactW / 2.0 - marginX)
+                    && mouse.x <= (screen.frame.midX + compactW / 2.0 + marginX)
+                inY = mouse.y >= screen.frame.maxY - topInset - compactH - marginY
+            }
 
             if inX && inY {
                 DispatchQueue.main.async {

@@ -151,6 +151,10 @@ public class SettingsManager: ObservableObject {
         didSet { defaults.set(islandTheme.rawValue, forKey: "islandTheme") }
     }
 
+    @Published public var hideClosedIsland: Bool {
+        didSet { defaults.set(hideClosedIsland, forKey: "hideClosedIsland") }
+    }
+
     @Published public var closedNotchStyle: ClosedNotchStyle {
         didSet { defaults.set(closedNotchStyle.rawValue, forKey: "closedNotchStyle") }
     }
@@ -492,6 +496,7 @@ public class SettingsManager: ObservableObject {
         self.notchStyle = savedStyle
         self.expandTrigger = savedTrigger
         self.islandTheme = savedTheme
+        self.hideClosedIsland = defaults.bool(forKey: "hideClosedIsland")
         self.closedNotchStyle = savedClosedStyle
         self.openedIslandStyle = savedOpenedStyle
         self.expansionAnimation = savedAnim
