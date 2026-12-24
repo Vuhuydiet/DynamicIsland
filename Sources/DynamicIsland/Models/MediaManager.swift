@@ -236,17 +236,12 @@ public class MediaManager: ObservableObject, @unchecked Sendable {
     
     @Published public var currentTrack: MediaTrack = .empty
     @Published public var playbackStatus: MRPlaybackStatus = .stopped
-    @Published public var visualizerHeights: [CGFloat] = MediaManager.visualizerIdlePattern
-    /// Rotation offset for the equalizer's wave pattern. See `startVisualizer()` —
-    /// these are not audio levels, and deliberately so.
-    private var visualizerPhase = 0
     @Published public var volume: Double = 0.75
     
     private var lastUserToggleTime: Date = .distantPast
     private let userToggleCooldown: TimeInterval = 1.2
     private var lastPositionUpdateTime: Date = Date()
     private var pollTimer: Timer?
-    private var visualizerTimer: Timer?
     
     /// Debounce counter: how many consecutive poll cycles have reported isPlaying=false.
     /// We require multiple consecutive false readings before flipping the UI state to
@@ -294,7 +289,6 @@ public class MediaManager: ObservableObject, @unchecked Sendable {
         setupDistributedNotifications()
         setupAudioMonitor()
         startPolling()
-        startVisualizer()
     }
 
     deinit {
@@ -304,7 +298,6 @@ public class MediaManager: ObservableObject, @unchecked Sendable {
         }
         mediaRemoteNotificationTokens = []
         pollTimer?.invalidate()
-        visualizerTimer?.invalidate()
     }
     
     private func setupAudioMonitor() {
@@ -457,47 +450,6 @@ public class MediaManager: ObservableObject, @unchecked Sendable {
             }
         }
     }
-    
-    public func startVisualizer() {
-        visualizerTimer?.invalidate()
-        let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            // NB: these heights are NOT audio levels.
-            //
-            // This used to be `CGFloat.random(in: 0.25...1.0)` while playing, which
-            // fabricated system state: the island showed a live-looking equalizer
-            // that was pure noise, implying it was reading the audio stream when it
-            // was reading nothing. docs/DESIGN.md §7 is explicit that production code
-            // reflects reality and that no simulated stand-ins ship for a capability
-            // the app does not have.
-            //
-            // Real output metering is genuinely unavailable here, and deliberately so:
-            // the public level-meter selector is not exported by the SDK
-            // (`kAudioDevicePropertyDeviceLevelMeterScalar` does not exist in any
-            // public header), and the only supported route would be a private symbol
-            // via `dlsym` — the same fragility as the MediaRemote bridge, for a
-            // cosmetic animation. The project has zero third-party dependencies and
-            // adds none for this.
-            //
-            // So the equalizer now animates a fixed, gentle, honest pattern driven
-            // only by whether audio is actually playing. It reads as "audio is
-            // playing", which is true, and claims nothing about levels. If real
-            // metering is ever wanted, this is the single place to change.
-            let isPlaying = self.currentTrack.isPlaying
-            let phase = self.visualizerPhase
-            self.visualizerPhase = (phase + 1) % 6
-            self.visualizerHeights = isPlaying
-                ? (0..<7).map { Self.visualizerPattern[($0 + phase) % Self.visualizerPattern.count] }
-                : Self.visualizerIdlePattern
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        visualizerTimer = timer
-    }
-
-    /// Rotating bar heights, in 0...1. A fixed pattern, not a random one, so the
-    /// animation is a repeating wave rather than noise.
-    private static let visualizerPattern: [CGFloat] = [0.35, 0.55, 0.75, 1.0, 0.75, 0.55]
-    private static let visualizerIdlePattern: [CGFloat] = [0.15, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15]
     
     // MARK: - Multi-Tier Media Detection (MediaRemote Primary)
     public func refreshMedia() {

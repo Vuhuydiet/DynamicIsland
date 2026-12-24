@@ -3,7 +3,6 @@ import SwiftUI
 public struct CompactIslandView: View {
     @ObservedObject var appState = AppState.shared
     @ObservedObject var timerManager = TimerManager.shared
-    @ObservedObject var systemMonitor = SystemMonitor.shared
     @ObservedObject var dropShelfManager = DropShelfManager.shared
     @ObservedObject var detector = NotchDetector.shared
     @ObservedObject var settings = SettingsManager.shared

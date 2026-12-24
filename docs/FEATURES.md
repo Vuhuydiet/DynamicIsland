@@ -99,7 +99,8 @@ plugins are appended safely.
 Detects playback across browsers (Chrome, Safari, Brave, Arc, Edge), music apps
 (Apple Music, Spotify), and local players (QuickTime, VLC, IINA). Shows artwork,
 title, and artist, with previous / play-pause / next and a draggable scrubber. A
-multi-bar equalizer visualizer syncs to active audio output.
+multi-bar equalizer animates a fixed pattern while audio plays; it does not measure audio levels.
+The animation runs only while its view is visible and the island is shown.
 
 IINA is detected through the system's NowPlaying report only — it has no
 AppleScript adapter, so its transport controls go through the system-wide path

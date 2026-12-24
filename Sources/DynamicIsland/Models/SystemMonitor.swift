@@ -3,7 +3,7 @@ import AppKit
 import IOKit.ps
 import Darwin
 
-public struct SystemStats {
+public struct SystemStats: Equatable {
     public var cpuUsage: Double = 0.0 // 0.0 to 100.0
     public var ramUsedGB: Double = 0.0
     public var ramTotalGB: Double = 0.0
@@ -20,6 +20,7 @@ public class SystemMonitor: ObservableObject {
     
     @Published public var stats = SystemStats()
     
+    private let sampleQueue = DispatchQueue(label: "DynamicIsland.systemStats", qos: .utility)
     private var timer: Timer?
     private var previousCpuInfo: processor_info_array_t?
     private var previousCpuInfoCount: mach_msg_type_number_t = 0
@@ -33,13 +34,11 @@ public class SystemMonitor: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.refreshAll()
         }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            self?.refreshAll()
-        }
+        refreshAll()
     }
     
     public func refreshAll() {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        sampleQueue.async { [weak self] in
             guard let self = self else { return }
             let cpu = self.calculateCpuUsage()
             let (usedRam, totalRam) = self.getMemoryUsage()
@@ -58,16 +57,18 @@ public class SystemMonitor: ObservableObject {
             // There is no volume control or readout anywhere in the UI, so the
             // capability was removed outright rather than merely un-polled: the
             // cheapest correct fix for "nothing consumes this" is to delete it.
+            var updated = SystemStats()
+            updated.cpuUsage = cpu
+            updated.ramUsedGB = usedRam
+            updated.ramTotalGB = totalRam
+            updated.batteryPercent = batteryPct
+            updated.isCharging = charging
+            updated.isPluggedIn = plugged
+            updated.diskUsedGB = diskUsed
+            updated.diskTotalGB = diskTotal
+            updated.diskPercent = diskPct
             DispatchQueue.main.async {
-                self.stats.cpuUsage = cpu
-                self.stats.ramUsedGB = usedRam
-                self.stats.ramTotalGB = totalRam
-                self.stats.batteryPercent = batteryPct
-                self.stats.isCharging = charging
-                self.stats.isPluggedIn = plugged
-                self.stats.diskUsedGB = diskUsed
-                self.stats.diskTotalGB = diskTotal
-                self.stats.diskPercent = diskPct
+                if self.stats != updated { self.stats = updated }
             }
         }
     }
